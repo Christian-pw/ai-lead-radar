@@ -4,6 +4,17 @@ Catatan lengkap perjalanan pengembangan **RadarLead AI** dari inisialisasi awal 
 
 ---
 
+## [1.4.1] — Audit Kelayakan QA & Perbaikan Keamanan/Keandalan Produksi
+
+### Diperbaiki
+- **Keamanan Hapus Lintas Akun (`src/lib/db.ts`):** `deleteLeads` kini memverifikasi kepemilikan `owner_id` di SQLite terlebih dahulu sebelum menghapus dokumen dari Cloud Firestore `radarlead-db`.
+- **Filter Telepon Kantor/Landline (`src/lib/radar-engine.ts`):** `normalizeIndonesianPhone` kini menolak nomor telepon kantor lokal (`(021)...`, `(022)...`) dan call center pendek (`1500...`) kecuali berasal dari tautan `wa.me` resmi, sehingga tombol **WA** tidak menghasilkan tautan WhatsApp tidak valid.
+- **Auto-Fallback Gemini pada "Buat Ulang AI" (`src/lib/radar-engine.ts`):** `regenerateDraftsForLead` kini menggunakan rantai fallback model (`model pilihan` → `gemini-2.5-flash-lite` → `gemini-3.5-flash-lite` → `gemini-3.8-flash`) agar tahan terhadap `HTTP 503`.
+- **Ketahanan Hidrasi Firestore (`src/lib/db.ts`):** Jika hidrasi awal gagal sementara, cache tidak dikunci permanen sehingga permintaan berikutnya otomatis mencoba ulang; data demo juga tidak ditanam ulang pada akun yang sudah aktif.
+- **Sanitasi Tautan `wa.me`:** Membersihkan karakter non-angka sebelum membentuk URL `wa.me` di Ekspor CSV, Salin ke Google Sheets, dan Telegram Digest.
+
+---
+
 ## [1.4.0] — Login Google (Firebase Auth), Persistensi Pengaturan Cloud, Domain `.cloud.run`, Ekspor Google Sheets & Telegram Otomatis
 
 ### Ditambahkan

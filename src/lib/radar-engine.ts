@@ -24,11 +24,18 @@ interface RawCandidate {
 }
 
 export function normalizeIndonesianPhone(raw: string): string {
+  const isExplicitWaUrl = /wa\.me|whatsapp\.com/i.test(raw);
   const withoutQuery = raw.split("?")[0].split("#")[0];
-  const digits = withoutQuery.replace(/\D/g, "");
+  let digits = withoutQuery.replace(/\D/g, "");
   if (!digits) return "";
-  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
-  if (digits.startsWith("8")) return `62${digits}`;
+  if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
+  else if (digits.startsWith("8")) digits = `62${digits}`;
+
+  if (digits.length < 10 || digits.length > 15) return "";
+  // For plain Indonesian phone numbers (not explicit wa.me links), require mobile prefix 628...
+  if (!isExplicitWaUrl && digits.startsWith("62") && !digits.startsWith("628")) {
+    return "";
+  }
   return digits;
 }
 
@@ -564,10 +571,6 @@ export async function regenerateDraftsForLead(
   const icp = getIcpProfile(ownerId);
 
   if (settings.gemini_api_key) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      settings.gemini_model
-    )}:generateContent`;
-
     const prompt = `Tulis ulang 3 variasi pesan outreach Bahasa Indonesia untuk calon klien ini dengan gaya bahasa "${tone}" (santai = ramah & akrab untuk WA, profesional = rapi & meyakinkan untuk B2B/email, singkat = maksimal 2-3 kalimat padat to-the-point).
 Gunakan pendekatan VALUE-FIRST (singgung masalah spesifik mereka, tawarkan demo/audit mini gratis, hindari bahasa sales kaku).
 
@@ -581,36 +584,54 @@ Data Prospek:
 
 Balas dalam JSON murni: {"draft_wa": "...", "draft_email": "...", "draft_reply": "..."}`;
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": settings.gemini_api_key,
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
+    const modelChain = Array.from(
+      new Set([
+        settings.gemini_model,
+        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+      ])
+    );
 
-    if (res.ok) {
-      const data = (await res.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) {
-        const parsed = JSON.parse(text) as {
-          draft_wa?: string;
-          draft_email?: string;
-          draft_reply?: string;
+    for (const candidateModel of modelChain) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          candidateModel
+        )}:generateContent`;
+
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": settings.gemini_api_key,
+          },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+          }),
+          signal: AbortSignal.timeout(20000),
+        });
+
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          candidates?: { content?: { parts?: { text?: string }[] } }[];
         };
-        return {
-          draft_wa: parsed.draft_wa || lead.draft_wa,
-          draft_email: parsed.draft_email || lead.draft_email,
-          draft_reply: parsed.draft_reply || lead.draft_reply,
-          mode: "live",
-        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) {
+          const parsed = JSON.parse(text) as {
+            draft_wa?: string;
+            draft_email?: string;
+            draft_reply?: string;
+          };
+          return {
+            draft_wa: parsed.draft_wa || lead.draft_wa,
+            draft_email: parsed.draft_email || lead.draft_email,
+            draft_reply: parsed.draft_reply || lead.draft_reply,
+            mode: "live",
+          };
+        }
+      } catch {
+        continue;
       }
     }
   }
@@ -678,8 +699,9 @@ export async function sendTelegramDigest(
     `<b>📡 RadarLead AI — Ringkasan Prospek Prioritas</b>`,
     `Ditemukan ${topLeads.length} prospek terbaik siap tindak lanjut:\n`,
     ...topLeads.map((l, idx) => {
-      const waLink = l.whatsapp
-        ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
+      const cleanWa = (l.whatsapp || "").replace(/\D/g, "");
+      const waLink = cleanWa
+        ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(l.draft_wa)}`
         : l.signal_url || "https://radarlead-ai.cloud.run";
       return `${idx + 1}. <b>${escapeHtml(l.company)}</b> (${l.fit_score}% cocok • ${escapeHtml(l.source)})\n   Masalah: ${escapeHtml(l.detected_problem)}\n   👉 <a href="${escapeHtml(waLink)}">Buka Aksi WhatsApp / Sinyal</a>`;
     }),

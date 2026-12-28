@@ -562,8 +562,14 @@ export async function hydrateUserFromFirestore(
   if (existing) return existing;
 
   const task = (async () => {
+    let hydratedOk = false;
+    let hasExistingRemoteData = false;
     try {
       const remote = await fetchUserWorkspaceFromFirestore(ownerId, ownerEmail);
+      hydratedOk = true;
+      hasExistingRemoteData = Boolean(
+        remote.icp || remote.settings || remote.leads.length > 0 || remote.runs.length > 0
+      );
 
       if (remote.icp) {
         db.prepare(`
@@ -673,9 +679,12 @@ export async function hydrateUserFromFirestore(
         txRuns(remote.runs);
       }
     } catch {
-      // Never block user login if Firestore hydration is temporarily unavailable
+      // Allow retry on next request if Firestore was temporarily unreachable
+      hydratedOwners.delete(ownerId);
     } finally {
-      seedDemoLeadsForOwner(db, ownerId);
+      if (!hydratedOk || !hasExistingRemoteData) {
+        seedDemoLeadsForOwner(db, ownerId);
+      }
     }
   })();
 
@@ -878,10 +887,17 @@ export function deleteLeads(ids: string[], ownerId = DEFAULT_OWNER_ID): number {
   if (!ids.length) return 0;
   const db = getDb();
   const placeholders = ids.map(() => "?").join(",");
+  const ownedRows = db
+    .prepare(`SELECT id FROM leads WHERE owner_id = ? AND id IN (${placeholders})`)
+    .all(ownerId, ...ids) as { id: string }[];
+  if (!ownedRows.length) return 0;
+
+  const ownedIds = ownedRows.map((r) => r.id);
+  const ownedPlaceholders = ownedIds.map(() => "?").join(",");
   const info = db
-    .prepare(`DELETE FROM leads WHERE owner_id = ? AND id IN (${placeholders})`)
-    .run(ownerId, ...ids);
-  for (const id of ids) {
+    .prepare(`DELETE FROM leads WHERE owner_id = ? AND id IN (${ownedPlaceholders})`)
+    .run(ownerId, ...ownedIds);
+  for (const id of ownedIds) {
     void deleteLeadFromFirestore(id).catch(() => {});
   }
   return info.changes;

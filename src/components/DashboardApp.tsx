@@ -381,8 +381,9 @@ export function DashboardApp() {
     const rows = [
       headers.map(escape).join(","),
       ...target.map((l) => {
-        const waLink = l.whatsapp
-          ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
+        const cleanWa = (l.whatsapp || "").replace(/\D/g, "");
+        const waLink = cleanWa
+          ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(l.draft_wa)}`
           : "";
         return [
           l.company,
@@ -393,7 +394,7 @@ export function DashboardApp() {
           `${l.fit_score}%`,
           l.status,
           l.detected_problem,
-          l.whatsapp ? `+${l.whatsapp}` : "",
+          cleanWa ? `+${cleanWa}` : "",
           waLink,
           l.email,
           l.website_url,
@@ -443,8 +444,9 @@ export function DashboardApp() {
     const rows = [
       headers.join("\t"),
       ...target.map((l) => {
-        const waLink = l.whatsapp
-          ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
+        const cleanWa = (l.whatsapp || "").replace(/\D/g, "");
+        const waLink = cleanWa
+          ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(l.draft_wa)}`
           : "";
         return [
           l.company,
@@ -454,7 +456,7 @@ export function DashboardApp() {
           `${l.fit_score}%`,
           l.status,
           l.detected_problem,
-          l.whatsapp ? `+${l.whatsapp}` : "",
+          cleanWa ? `+${cleanWa}` : "",
           l.email,
           waLink,
           l.draft_wa,

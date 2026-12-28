@@ -39,8 +39,9 @@ export async function GET(req: NextRequest) {
   const rows = [
     headers.map(csvCell).join(","),
     ...leads.map((l) => {
-      const waLink = l.whatsapp
-        ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
+      const cleanWa = (l.whatsapp || "").replace(/\D/g, "");
+      const waLink = cleanWa
+        ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(l.draft_wa)}`
         : "";
       return [
         l.company,
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
         `${l.fit_score}%`,
         l.status,
         l.detected_problem,
-        l.whatsapp ? `+${l.whatsapp}` : "",
+        cleanWa ? `+${cleanWa}` : "",
         waLink,
         l.email,
         l.website_url,
