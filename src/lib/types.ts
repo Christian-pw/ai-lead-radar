@@ -39,6 +39,11 @@ export interface Lead {
   draft_email: string;
   draft_reply: string;
   is_favorite: boolean;
+  published_at?: string;
+  evidence_kind?: string;
+  budget_idr?: number;
+  follow_up?: string;
+  deal_value?: number;
   not_fit_reason: string;
   created_at: string;
   contacted_at: string | null;

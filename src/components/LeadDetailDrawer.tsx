@@ -183,10 +183,8 @@ export function LeadDetailDrawer({
     }
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(draftWa)}`;
     window.open(url, "_blank", "noopener,noreferrer");
-    await patchLead(
-      { status: "DIKONTAK", draft_wa: draftWa },
-      `WhatsApp dibuka untuk ${lead.company} & status ditandai DIKONTAK.`
-    );
+    onShowToast("Setelah pesan terkirim, pilih status Sudah Dikontak.");
+
   }
 
   async function handleSendEmail() {
@@ -205,10 +203,8 @@ export function LeadDetailDrawer({
       `mailto:${lead.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
       "_blank"
     );
-    await patchLead(
-      { status: "DIKONTAK", draft_email: draftEmail },
-      `Aplikasi email dibuka & status ditandai DIKONTAK.`
-    );
+    onShowToast("Setelah pesan terkirim, pilih status Sudah Dikontak.");
+
   }
 
   async function handleCopy() {
@@ -332,6 +328,21 @@ export function LeadDetailDrawer({
                 </div>
               </div>
 
+              <details className="rw mt-3">
+                <summary>Jadwal, nilai transaksi dan portofolio</summary>
+                <form className="rrow" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void patchLead({follow_up:String(f.get("date")),deal_value:Number(f.get("amount"))},"Transaksi disimpan")}}>
+                <label>Tindak lanjut<input name="date" type="date" defaultValue={lead.follow_up}/></label>
+                <label>Nilai (Rp)<input type="number" name="amount" min="0" defaultValue={lead.deal_value||0}/></label>
+                <button>Simpan</button></form>
+                <button onClick={async()=>{
+                  try{
+                    const u=new URL((await (await authFetch("/api/icp")).json()).icp.website_url);
+                    if(u.protocol!=="https:"||u.username||u.password||u.hostname==="portfolio-christian.vercel.app")throw Error();
+                    const insert=(s:string)=>s.includes(u.href)?s:s.replace(/https:\/\/portfolio-christian\.vercel\.app\/?/gi,"").trim()+"\n\nPortofolio: "+u.href;
+                    setDraftWa(insert);setDraftEmail(insert);setDraftReply(insert);onShowToast("Periksa lalu simpan draf.");
+                  }catch{onShowToast("Periksa URL HTTPS di Target & ICP.")}
+                }}>Sisipkan portofolio di semua draf</button>
+              </details>
               {/* Status & Quick Contact Strip */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F3F5] pt-3">
                 <div className="flex items-center gap-2 text-xs text-[#4B5563]">

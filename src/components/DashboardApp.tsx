@@ -20,7 +20,6 @@ import {
 import {
   ScoreTicks,
   SourceBadge,
-  Sparkline,
   StatusBadge,
 } from "./VisualWidgets";
 import { LeadDetailDrawer } from "./LeadDetailDrawer";
@@ -47,7 +46,6 @@ import {
   Send,
   Settings,
   ShieldCheck,
-  Sparkles,
   Star,
   Target,
   Trash2,
@@ -55,10 +53,10 @@ import {
   X,
 } from "lucide-react";
 
-type NavPage = "overview" | "leads" | "queue" | "icp" | "settings";
-
+import {Workspace,isDue,type Page as NavPage} from "./Workspace";
+import {Home,BookOpen,History,Flame,Columns3,Moon,Sun} from "lucide-react";
 const PAGE_TITLES: Record<NavPage, string> = {
-  overview: "Ringkasan",
+  home:"Beranda",search:"Cari Klien",hot:"Prioritas",guide:"Panduan",pipeline:"Pipeline",history:"Riwayat",overview:"Laporan",
   leads: "Prospek",
   queue: "Antrean Kirim",
   icp: "Target & ICP",
@@ -131,7 +129,9 @@ export function DashboardApp() {
   const [needsStandaloneLink, setNeedsStandaloneLink] = useState(false);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
-  const [activePage, setActivePage] = useState<NavPage>("leads");
+  const [activePage, setActivePage] = useState<NavPage>("home");
+  const [dark,theme]=useState(()=>typeof window!=="undefined"&&localStorage.getItem("radar-theme")==="dark");
+  useEffect(()=>{document.documentElement.classList.toggle("night",dark)},[dark]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -145,9 +145,6 @@ export function DashboardApp() {
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // AI Command Bar & Telegram state
-  const [radarPrompt, setRadarPrompt] = useState("");
-  const [radarSource, setRadarSource] = useState<LeadSource | "Semua">("Semua");
-  const [runningRadar, setRunningRadar] = useState(false);
   const [sendingTelegram, setSendingTelegram] = useState(false);
 
   // Selection, Drawer, Modal, Toast
@@ -257,34 +254,6 @@ export function DashboardApp() {
     });
   }, [leads, sourceFilter, searchQuery, activeTab]);
 
-  async function handleRunRadar(e: React.FormEvent) {
-    e.preventDefault();
-    const promptToRun =
-      radarPrompt.trim() ||
-      "Klinik kecantikan di Jakarta Selatan belum punya website dan admin WA lambat";
-    setRunningRadar(true);
-    try {
-      const res = await authFetch("/api/radar/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: promptToRun, source: radarSource }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal menjalankan Radar AI.");
-        return;
-      }
-      await refreshData();
-      setRadarPrompt("");
-      setActiveTab("semua");
-      showToast(data.notice || `${data.leads?.length || 0} prospek baru ditambahkan.`);
-    } catch {
-      showToast("Terjadi kesalahan jaringan saat menjalankan Radar AI.");
-    } finally {
-      setRunningRadar(false);
-    }
-  }
-
   async function handleQuickSendWa(lead: Lead) {
     const phone = lead.whatsapp.replace(/\D/g, "");
     if (!phone) {
@@ -294,15 +263,7 @@ export function DashboardApp() {
     }
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(lead.draft_wa)}`;
     window.open(url, "_blank", "noopener,noreferrer");
-    const res = await authFetch(`/api/leads/${lead.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "DIKONTAK" }),
-    });
-    if (res.ok) {
-      await refreshData();
-      showToast(`WhatsApp dibuka untuk ${lead.company} & ditandai DIKONTAK.`);
-    }
+    showToast("Setelah mengirim, tandai Dikontak di CRM.");
   }
 
   function toggleSelect(id: string) {
@@ -593,7 +554,13 @@ export function DashboardApp() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: "overview", label: "Ringkasan", icon: LayoutDashboard },
+    {id:"home",label:"Beranda",icon:Home},
+    {id:"search",label:"Cari Klien",icon:Radar},
+    {id:"hot",label:"Prioritas 85+",icon:Flame},
+    {id:"pipeline",label:"Pipeline",icon:Columns3,badge:leads.filter(isDue).length},
+    {id:"overview",label:"Laporan",icon:LayoutDashboard},
+    {id:"history",label:"Riwayat",icon:History},
+    {id:"guide",label:"Panduan",icon:BookOpen},
     { id: "leads", label: "Prospek", icon: Users, badge: stats.totalLeads },
     { id: "queue", label: "Antrean Kirim", icon: Send, badge: stats.readyToSend },
     { id: "icp", label: "Target & ICP", icon: Target },
@@ -622,7 +589,7 @@ export function DashboardApp() {
       {/* Consistent 240px Left Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-[240px] flex-col border-r border-[#EAECEF] bg-white transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
-          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          mobileMenuOpen ? "translate-x-0" : "invisible lg:visible -translate-x-full"
         }`}
       >
         {/* Brand Header */}
@@ -651,7 +618,7 @@ export function DashboardApp() {
         </div>
 
         {/* Navigation Links (100% consistent across all screens) */}
-        <nav aria-label="Menu utama" className="flex-1 space-y-1 px-3 py-4">
+        <nav aria-label="Menu utama" className="flex-1 overflow-y-auto space-y-1 px-3 py-4">
           <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
             Menu Utama
           </p>
@@ -759,6 +726,7 @@ export function DashboardApp() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button aria-label="Ganti tema" className="p-2" onClick={()=>{theme(!dark);localStorage.setItem("radar-theme",dark?"light":"dark")}}>{dark?<Sun size={17}/>:<Moon size={17}/>}</button>
             {loadingWorkspace && (
               <span className="text-xs text-[#9CA3AF]">Sinkronisasi Firestore...</span>
             )}
@@ -768,13 +736,14 @@ export function DashboardApp() {
                   isLiveMode ? "bg-[#16A34A]" : "bg-[#F97316]"
                 }`}
               />
-              {isLiveMode ? "API Live" : "Serper belum diatur"}
+              {isLiveMode ? "Serper terhubung" : "Serper belum diatur"}
             </span>
           </div>
         </header>
 
         {/* Page Body */}
-        <main className="mx-auto w-full max-w-[1360px] flex-1 p-4 sm:p-6 space-y-5">
+        <main className="mx-auto w-full min-w-0 max-w-[1360px] flex-1 p-4 sm:p-6 space-y-5">
+          <Workspace key={user.uid} page={activePage} go={setActivePage} uid={user.uid} name={displayName} settings={settings} leads={leads} runs={runs} refresh={refreshData} toast={showToast} open={setSelectedLead}/>
           {activePage === "overview" && (
             <OverviewView
               stats={stats}
@@ -804,107 +773,6 @@ export function DashboardApp() {
 
           {activePage === "leads" && (
             <div className="space-y-5">
-              {/* Milkinside-inspired AI Natural Language Radar Bar */}
-              <form
-                onSubmit={handleRunRadar}
-                className="ambient-ai-bar rounded-2xl border border-[#EAECEF] bg-white p-3.5 shadow-[0_6px_24px_rgba(17,24,39,0.03)]"
-              >
-                <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
-                  <div className="flex flex-1 items-center gap-2.5 rounded-xl border border-[#EAECEF] bg-[#FAFAFB] px-3.5 py-2.5 focus-within:border-[#F97316] focus-within:bg-white">
-                    <Sparkles className="h-4 w-4 shrink-0 text-[#F97316]" />
-                    <input
-                      type="text"
-                      value={radarPrompt}
-                      onChange={(e) => setRadarPrompt(e.target.value)}
-                      placeholder="Ketik target prospek, misal: Klinik kecantikan Jakarta Selatan belum punya website..."
-                      className="w-full bg-transparent text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <select
-                      aria-label="Pilih sumber radar"
-                      value={radarSource}
-                      onChange={(e) =>
-                        setRadarSource(e.target.value as LeadSource | "Semua")
-                      }
-                      className="rounded-xl border border-[#EAECEF] bg-white px-3 py-2.5 text-xs font-medium text-[#374151] focus:border-[#F97316] focus:outline-none"
-                    >
-                      {SOURCES.map((s) => (
-                        <option key={s} value={s}>
-                          Sumber: {s}
-                        </option>
-                      ))}
-                    </select>
-
-                    <button
-                      type="submit"
-                      disabled={runningRadar}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#F97316] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#EA580C] disabled:opacity-60 whitespace-nowrap"
-                    >
-                      <Radar className={`h-4 w-4 ${runningRadar ? "animate-spin" : ""}`} />
-                      {runningRadar ? "Memindai..." : "Jalankan Radar AI"}
-                    </button>
-                  </div>
-                </div>
-              </form>
-
-              {/* Conceptzilla 4-Column Hairline KPI Strip */}
-              <div className="grid grid-cols-1 divide-y divide-[#EAECEF] overflow-hidden rounded-2xl border border-[#EAECEF] bg-white sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-                <div className="ambient-card-orange p-4 sm:p-5">
-                  <p className="text-xs font-medium text-[#6B7280]">Prospek Baru (24 Jam)</p>
-                  <div className="mt-2 flex items-end justify-between gap-2">
-                    <div>
-                      <span className="text-2xl font-semibold text-[#111827] tabular-nums">
-                        {stats.newToday}
-                      </span>
-                    </div>
-                    <Sparkline values={stats.dailyTrend.map(day => day.found)} />
-                  </div>
-                </div>
-
-                <div className="ambient-card-emerald p-4 sm:p-5">
-                  <p className="text-xs font-medium text-[#6B7280]">Lolos Saringan AI ≥70%</p>
-                  <div className="mt-2 flex items-end justify-between gap-2">
-                    <div>
-                      <span className="text-2xl font-semibold text-[#111827] tabular-nums">
-                        {stats.qualifiedCount}
-                      </span>
-                      <span className="ml-2 text-xs font-medium text-[#6B7280]">
-                        avg {stats.avgScore}%
-                      </span>
-                    </div>
-                    <Sparkline values={stats.dailyTrend.map(day => day.qualified)} color="#22C55E" />
-                  </div>
-                </div>
-
-                <div className="ambient-card-amber p-4 sm:p-5">
-                  <p className="text-xs font-medium text-[#6B7280]">Siap Kirim Hari Ini</p>
-                  <div className="mt-2 flex items-end justify-between gap-2">
-                    <div>
-                      <span className="text-2xl font-semibold text-[#111827] tabular-nums">
-                        {stats.readyToSend}
-                      </span>
-                      <span className="ml-2 text-xs font-medium text-[#F97316]">draf siap</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-4 sm:p-5">
-                  <p className="text-xs font-medium text-[#6B7280]">Tingkat Balasan</p>
-                  <div className="mt-2 flex items-end justify-between gap-2">
-                    <div>
-                      <span className="text-2xl font-semibold text-[#111827] tabular-nums">
-                        {stats.replyRate}%
-                      </span>
-                      <span className="ml-2 text-xs font-medium text-[#6B7280]">
-                        {stats.repliedCount}/{stats.contactedCount}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               {/* Unified Lead Table Card */}
               <section className="overflow-hidden rounded-2xl border border-[#EAECEF] bg-white">
                 {/* Conceptzilla View Tabs */}

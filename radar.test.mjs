@@ -59,6 +59,7 @@ const response = data => Response.json(data);
 let telegram = 0;
 function mock(answer) {
   globalThis.fetch = async (url, options) => {
+    if(url.includes("linkedin.com"))return new Response('<meta property="og:description" content="'+snippet+'">',{headers:{"content-type":"text/html"}});
     if (url.includes("serper.dev")) return response({organic:[{title:"Klinik",snippet,link:"https://linkedin.com/posts/abc",date:c.published}]});
     if (url.includes("telegram.org")) { telegram++; return response({ok:true}); }
     assert.ok(url.includes("googleapis.com"));
@@ -156,4 +157,51 @@ test("legacy model 404 retries with the supported Flash Lite alias",async()=>{
   const result=await run(owner);
   assert.deepEqual(attempts,["gemini-2.5-flash-lite","gemini-flash-lite-latest"]);
   assert.equal(result.totalQualified,1);
+});
+
+test("portfolio belongs only to the account that configured it", () => {
+  assert.equal(db.getIcpProfile("new-profile").website_url, "");
+  const url = "https://example.org/portfolio";
+  db.updateIcpProfile({ website_url: url }, "new-profile");
+  assert.equal(db.getIcpProfile("new-profile").website_url, url);
+  assert.equal(db.getIcpProfile("another-profile").website_url, "");
+});
+
+test("social post safeguards and budget",()=>{
+ const e=load("./evidence");
+ assert.equal(e.postUrl("https://x.com.fake.org/u/status/123","X"),"");
+ assert.equal(e.classify("kami menawarkan jasa website"),"Penawaran");
+ assert.equal(e.classify("sudah dapat vendor"),"Ditutup");
+ assert.equal(e.rupiah("budget Rp2,5 juta"),2500000);
+});
+test("all message channels use the configured portfolio",()=>{
+ const d=load("./qualification").drafts(db.getIcpProfile("new-profile"),"santai","X");
+ for(const v of Object.values(d))assert.ok(v.includes("https://example.org/portfolio"));
+});
+
+test("schedule respects filters, stores sales data and avoids notifications",async()=>{
+ const ownerId="schedule";
+ db.updateSettings(keys,ownerId);
+ mock(()=>[row]);
+ const before=telegram;
+ const search=filters=>engine.runRadarSearch({ownerId,source:"LinkedIn",prompt:"website",filters:{scheduled:true,...filters}});
+ assert.equal((await search({minBudget:6000000})).leads.length,0);
+ const [l]=(await search({minScore:85,days:7})).leads;
+ assert.equal(l.budget_idr,5000000);
+ assert.equal(l.evidence_kind,"Halaman publik");
+ db.updateLead(l.id,{deal_value:500000,follow_up:"2026-12-30"},ownerId);
+ const [updated]=db.listLeads(undefined,ownerId);
+ assert.equal(updated.deal_value,500000);
+ assert.equal(updated.follow_up,"2026-12-30");
+ assert.equal(telegram,before);
+});
+test("unavailable source is capped and never supplies contact details",async()=>{
+ const id="blocked";
+ db.updateSettings(keys,id);
+ mock(()=>[row]);
+ const transport=globalThis.fetch;
+ globalThis.fetch=(url,opts)=>url.includes("linkedin.com")?Promise.resolve(new Response("",{status:403})):transport(url,opts);
+ const [l]=(await run(id)).leads;
+ assert.equal(l.fit_score,69);
+ assert.equal(l.whatsapp,"");
 });

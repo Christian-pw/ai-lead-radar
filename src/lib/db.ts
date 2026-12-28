@@ -153,6 +153,11 @@ export function getDb(): Database.Database {
   ensureColumn(db, "radar_runs", "owner_id", "TEXT NOT NULL DEFAULT 'workspace-owner'");
   ensureColumn(db, "user_app_settings", "auto_telegram_digest", "INTEGER NOT NULL DEFAULT 1");
 
+  ensureColumn(db, "leads", "published_at", "TEXT DEFAULT ''");
+  ensureColumn(db, "leads", "evidence_kind", "TEXT DEFAULT ''");
+  ensureColumn(db, "leads", "budget_idr", "INTEGER DEFAULT 0");
+  ensureColumn(db, "leads", "follow_up", "TEXT DEFAULT ''");
+  ensureColumn(db, "leads", "deal_value", "INTEGER DEFAULT 0");
   dbInstance = db;
   return db;
 }
@@ -173,7 +178,7 @@ function ensureOwnerBaseRows(db: Database.Database, ownerId: string) {
     `).run(
       ownerId,
       "Studio AI & Otomasi Bisnis",
-      "https://portfolio-christian.vercel.app",
+      "",
       "Jasa Pembuatan AI Customer Service 24/7 (WhatsApp/IG), Website Konversi Tinggi, & Sistem Otomasi CRM/Klaim",
       "Klinik Kecantikan & Gigi, Brand Skincare/Fashion UMKM, Kontraktor Interior, Properti, & Agensi B2B",
       "Jakarta, Tangerang, Bandung, Surabaya, Bali",
@@ -284,17 +289,22 @@ export async function hydrateUserFromFirestore(
             id, owner_id, name, company, role, source, city, signal_title, signal_excerpt,
             signal_url, website_url, detected_problem, whatsapp, email, social_handle,
             fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
-            is_favorite, not_fit_reason, created_at, contacted_at, updated_at
+            is_favorite, published_at, evidence_kind, budget_idr, follow_up, deal_value, not_fit_reason, created_at, contacted_at, updated_at
           ) VALUES (
             @id, @owner_id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
             @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
             @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
-            @is_favorite, @not_fit_reason, @created_at, @contacted_at, @updated_at
+            @is_favorite, @published_at, @evidence_kind, @budget_idr, @follow_up, @deal_value, @not_fit_reason, @created_at, @contacted_at, @updated_at
           )
         `);
         const tx = db.transaction((items: Lead[]) => {
           for (const l of items) {
             upsert.run({
+              published_at: "",
+              evidence_kind: "",
+              budget_idr: 0,
+              follow_up: "",
+              deal_value: 0,
               ...l,
               owner_id: ownerId,
               is_favorite: l.is_favorite ? 1 : 0,
@@ -424,12 +434,12 @@ export function createLead(
   const now = new Date().toISOString();
   const id = `lead-${crypto.randomBytes(4).toString("hex")}`;
 
-  // Anti-duplication check by owner + company + source
+  const byPost = input.source !== "Google Maps" && input.signal_url;
   const existing = db
     .prepare(
-      "SELECT id FROM leads WHERE owner_id = ? AND LOWER(company) = LOWER(?) AND source = ?"
+      byPost ? "SELECT id FROM leads WHERE owner_id = ? AND signal_url = ? AND source = ?" : "SELECT id FROM leads WHERE owner_id = ? AND LOWER(company) = LOWER(?) AND source = ?"
     )
-    .get(ownerId, input.company, input.source) as { id: string } | undefined;
+    .get(ownerId, byPost || input.company, input.source) as { id: string } | undefined;
 
   if (existing) {
     const existingLead = getLeadById(existing.id, ownerId);
@@ -441,14 +451,19 @@ export function createLead(
       id, owner_id, name, company, role, source, city, signal_title, signal_excerpt,
       signal_url, website_url, detected_problem, whatsapp, email, social_handle,
       fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
-      is_favorite, not_fit_reason, created_at, contacted_at, updated_at
+      is_favorite, published_at, evidence_kind, budget_idr, follow_up, deal_value, not_fit_reason, created_at, contacted_at, updated_at
     ) VALUES (
       @id, @owner_id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
       @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
       @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
-      @is_favorite, @not_fit_reason, @created_at, NULL, @updated_at
+      @is_favorite, @published_at, @evidence_kind, @budget_idr, @follow_up, @deal_value, @not_fit_reason, @created_at, NULL, @updated_at
     )
   `).run({
+    published_at: "",
+    evidence_kind: "",
+    budget_idr: 0,
+    follow_up: "",
+    deal_value: 0,
     ...input,
     id,
     owner_id: ownerId,
@@ -506,6 +521,11 @@ export function updateLead(
     draft_email: patch.draft_email ?? current.draft_email,
     draft_reply: patch.draft_reply ?? current.draft_reply,
     is_favorite: (patch.is_favorite ?? current.is_favorite) ? 1 : 0,
+    published_at: patch.published_at ?? current.published_at ?? "",
+    evidence_kind: patch.evidence_kind ?? current.evidence_kind ?? "",
+    budget_idr: patch.budget_idr ?? current.budget_idr ?? 0,
+    follow_up: patch.follow_up ?? current.follow_up ?? "",
+    deal_value: patch.deal_value ?? current.deal_value ?? 0,
     not_fit_reason: patch.not_fit_reason ?? current.not_fit_reason,
     contacted_at: contactedAt,
     updated_at: now,
@@ -533,6 +553,11 @@ export function updateLead(
       draft_email = @draft_email,
       draft_reply = @draft_reply,
       is_favorite = @is_favorite,
+      published_at = @published_at,
+      evidence_kind = @evidence_kind,
+      budget_idr = @budget_idr,
+      follow_up = @follow_up,
+      deal_value = @deal_value,
       not_fit_reason = @not_fit_reason,
       contacted_at = @contacted_at,
       updated_at = @updated_at

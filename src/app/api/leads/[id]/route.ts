@@ -40,6 +40,13 @@ export async function PATCH(
     const body = await req.json();
     delete body.fit_score;
     delete body.fit_reason;
+    delete body.published_at;
+    delete body.evidence_kind;
+    delete body.budget_idr;
+    if (("deal_value" in body && (!Number.isSafeInteger(body.deal_value)||body.deal_value<0)) ||
+        ("follow_up" in body && (typeof body.follow_up!=="string" || (body.follow_up && (!/^\d{4}-\d\d-\d\d$/.test(body.follow_up)||!Number.isFinite(Date.parse(body.follow_up)))))) ||
+        ("status" in body && !["BARU","SIAP_KIRIM","DIKONTAK","DIBALAS","MEETING","CLOSING","SKIP"].includes(body.status)))
+      return NextResponse.json({error:"Data transaksi tidak valid"},{status:400});
     const updated = updateLead(id, body, user.uid);
     if (!updated) {
       return NextResponse.json({ error: "Prospek tidak ditemukan." }, { status: 404 });

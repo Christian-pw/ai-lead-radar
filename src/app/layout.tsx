@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/geist-mono";
 import "./globals.css";
+import "./workspace.css";
 
 export const metadata: Metadata = {
   title: "RadarLead AI — Dashboard Pencari Calon Klien Otomatis",
   description:
-    "Sistem AI Lead Generation anti-ban berbasis sinyal publik Google Maps, Threads, X, LinkedIn, Instagram, dan E-Commerce.",
+    "Sistem AI Lead Generation berbasis sinyal publik Google Maps, Threads, X, LinkedIn, Instagram, dan E-Commerce.",
 };
 
 export default function RootLayout({

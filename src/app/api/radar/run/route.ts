@@ -12,19 +12,54 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as {
+      days?: number;
+      minScore?: number;
+      minBudget?: number;
+      global?: boolean;
+      scheduled?: boolean;
       prompt?: string;
       source?: LeadSource | "Semua";
     };
     const prompt = String(body.prompt || "").trim();
+    if (
+      ![
+        "Semua",
+        "LinkedIn",
+        "Threads",
+        "X",
+        "Instagram",
+        "Google Maps",
+        "E-Commerce",
+      ].includes(body.source || "Semua") ||
+      ![0, 1, 7, 30].includes(body.days ?? 0) ||
+      ![body.minScore ?? 0, body.minBudget ?? 0].every(
+        (n) => Number.isSafeInteger(n) && n >= 0,
+      ) ||
+      (body.minScore || 0) > 100
+    )
+      return NextResponse.json(
+        { error: "Filter tidak valid" },
+        { status: 400 },
+      );
     if (!prompt) {
       return NextResponse.json(
-        { error: "Masukkan perintah pencarian atau target prospek terlebih dahulu." },
-        { status: 400 }
+        {
+          error:
+            "Masukkan perintah pencarian atau target prospek terlebih dahulu.",
+        },
+        { status: 400 },
       );
     }
 
     const result = await runRadarSearch({
       prompt,
+      filters: {
+        days: body.days,
+        minScore: body.minScore,
+        minBudget: body.minBudget,
+        global: body.global === true,
+        scheduled: body.scheduled === true,
+      },
       source: body.source || "Semua",
       ownerId: user.uid,
     });
@@ -32,8 +67,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result);
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Radar AI gagal dijalankan." },
-      { status: 500 }
+      {
+        error:
+          err instanceof Error ? err.message : "Radar AI gagal dijalankan.",
+      },
+      { status: 500 },
     );
   }
 }
