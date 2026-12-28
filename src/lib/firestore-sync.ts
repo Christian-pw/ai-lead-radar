@@ -40,6 +40,10 @@ export function getFirebaseConfig(): {
   };
 }
 
+import { execFileSync } from "child_process";
+
+let cachedCliToken: { token: string; expiresAt: number } | null = null;
+
 function getAccessTokenFromEnv(): string | null {
   if (process.env.CLOUDSDK_AUTH_ACCESS_TOKEN) {
     return process.env.CLOUDSDK_AUTH_ACCESS_TOKEN.trim();
@@ -47,10 +51,27 @@ function getAccessTokenFromEnv(): string | null {
   const tokenFile = process.env.CLOUDSDK_AUTH_ACCESS_TOKEN_FILE;
   if (tokenFile && fs.existsSync(tokenFile)) {
     try {
-      return fs.readFileSync(tokenFile, "utf8").trim() || null;
+      const val = fs.readFileSync(tokenFile, "utf8").trim();
+      if (val) return val;
     } catch {
-      return null;
+      // fall through
     }
+  }
+  if (cachedCliToken && Date.now() < cachedCliToken.expiresAt) {
+    return cachedCliToken.token;
+  }
+  try {
+    const token = execFileSync("gcloud", ["auth", "print-access-token", "--quiet"], {
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (token) {
+      cachedCliToken = { token, expiresAt: Date.now() + 45 * 60 * 1000 };
+      return token;
+    }
+  } catch {
+    return null;
   }
   return null;
 }
