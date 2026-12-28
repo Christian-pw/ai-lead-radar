@@ -190,7 +190,7 @@ async function scoreWithGemini(
 ): Promise<GeminiScoredItem[]> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  )}:generateContent`;
 
   const systemPrompt = `Kamu adalah AI Sales Qualifier & Copywriter B2B Indonesia yang tajam dan realistis.
 Profil Bisnis Pengguna (ICP):
@@ -210,7 +210,10 @@ Kembalikan JSON array dengan skema:
 
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
       contents: [
         {
@@ -501,7 +504,7 @@ export async function regenerateDraftsForLead(
   if (settings.gemini_api_key) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       settings.gemini_model
-    )}:generateContent?key=${encodeURIComponent(settings.gemini_api_key)}`;
+    )}:generateContent`;
 
     const prompt = `Tulis ulang 3 variasi pesan outreach Bahasa Indonesia untuk calon klien ini dengan gaya bahasa "${tone}" (santai = ramah & akrab untuk WA, profesional = rapi & meyakinkan untuk B2B/email, singkat = maksimal 2-3 kalimat padat to-the-point).
 Gunakan pendekatan VALUE-FIRST (singgung masalah spesifik mereka, tawarkan demo/audit mini gratis, hindari bahasa sales kaku).
@@ -518,7 +521,10 @@ Balas dalam JSON murni: {"draft_wa": "...", "draft_email": "...", "draft_reply":
 
     const res = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key,
+      },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: "application/json", temperature: 0.7 },

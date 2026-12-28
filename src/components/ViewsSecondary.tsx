@@ -701,6 +701,10 @@ export function SettingsView({
             <div className="divide-y divide-[#F1F3F5] rounded-xl border border-[#EAECEF]">
               {[
                 {
+                  name: `Cloud Firestore (${settings.firestore_database_id || "radarlead-db"})`,
+                  connected: Boolean(settings.has_firestore),
+                },
+                {
                   name: "Google Gemini AI (Free Tier)",
                   connected: Boolean(settings.has_gemini_key),
                 },

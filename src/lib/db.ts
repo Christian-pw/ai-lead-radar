@@ -12,6 +12,13 @@ import type {
   LeadStatus,
   RadarRun,
 } from "./types";
+import {
+  getFirebaseConfig,
+  syncIcpToFirestore,
+  syncLeadToFirestore,
+  syncNoteToFirestore,
+  syncRadarRunToFirestore,
+} from "./firestore-sync";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "lead-radar.db");
@@ -585,7 +592,9 @@ export function createLead(
     updated_at: now,
   });
 
-  return getLeadById(id)!;
+  const saved = getLeadById(id)!;
+  void syncLeadToFirestore(saved).catch(() => {});
+  return saved;
 }
 
 export function updateLead(
@@ -661,7 +670,9 @@ export function updateLead(
     WHERE id = @id
   `).run(fields);
 
-  return getLeadById(id);
+  const updated = getLeadById(id);
+  if (updated) void syncLeadToFirestore(updated).catch(() => {});
+  return updated;
 }
 
 export function deleteLeads(ids: string[]): number {
@@ -695,7 +706,9 @@ export function addNoteToLead(leadId: string, content: string, author = "Anda"):
   db.prepare(
     "INSERT INTO lead_notes (id, lead_id, content, author, created_at) VALUES (?, ?, ?, ?, ?)"
   ).run(id, leadId, content, author, created_at);
-  return { id, lead_id: leadId, content, author, created_at };
+  const note = { id, lead_id: leadId, content, author, created_at };
+  void syncNoteToFirestore(note).catch(() => {});
+  return note;
 }
 
 export function getIcpProfile(): IcpProfile {
@@ -723,7 +736,9 @@ export function updateIcpProfile(patch: Partial<Omit<IcpProfile, "id">>): IcpPro
     WHERE id = 1
   `).run(next);
 
-  return getIcpProfile();
+  const saved = getIcpProfile();
+  void syncIcpToFirestore(saved).catch(() => {});
+  return saved;
 }
 
 export function getSettingsRaw(): AppSettings {
@@ -751,6 +766,7 @@ export function getSettingsRaw(): AppSettings {
 
 export function getSettingsSafe(): AppSettings {
   const raw = getSettingsRaw();
+  const fb = getFirebaseConfig();
   const mask = (v: string) =>
     v.length > 8 ? `${v.slice(0, 4)}••••••••${v.slice(-4)}` : v ? "••••••••" : "";
 
@@ -760,6 +776,8 @@ export function getSettingsSafe(): AppSettings {
     has_serper_key: Boolean(raw.serper_api_key),
     has_apify_token: Boolean(raw.apify_token),
     has_telegram: Boolean(raw.telegram_bot_token && raw.telegram_chat_id),
+    has_firestore: fb.configured,
+    firestore_database_id: fb.databaseId,
     gemini_api_key: mask(raw.gemini_api_key),
     serper_api_key: mask(raw.serper_api_key),
     apify_token: mask(raw.apify_token),
@@ -828,7 +846,9 @@ export function recordRadarRun(run: Omit<RadarRun, "id" | "created_at">): RadarR
     INSERT INTO radar_runs (id, prompt, source, total_found, total_qualified, mode, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, run.prompt, run.source, run.total_found, run.total_qualified, run.mode, created_at);
-  return { id, ...run, created_at };
+  const saved = { id, ...run, created_at };
+  void syncRadarRunToFirestore(saved).catch(() => {});
+  return saved;
 }
 
 export function listRadarRuns(limit = 8): RadarRun[] {

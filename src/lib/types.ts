@@ -83,6 +83,8 @@ export interface AppSettings {
   has_serper_key?: boolean;
   has_apify_token?: boolean;
   has_telegram?: boolean;
+  has_firestore?: boolean;
+  firestore_database_id?: string;
 }
 
 export interface RadarRun {

@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "Lead": {
+      "title": "Lead",
+      "description": "Prospek calon klien hasil pemindaian AI Lead Radar beserta draf pesan outreach.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "maxLength": 120 },
+        "source": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 100 },
+        "signal_title": { "type": "string", "maxLength": 240 },
+        "signal_excerpt": { "type": "string", "maxLength": 1000 },
+        "signal_url": { "type": "string", "maxLength": 1024 },
+        "website_url": { "type": "string", "maxLength": 1024 },
+        "detected_problem": { "type": "string", "maxLength": 500 },
+        "whatsapp": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 254 },
+        "social_handle": { "type": "string", "maxLength": 120 },
+        "fit_score": { "type": "number" },
+        "fit_reason": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "maxLength": 32 },
+        "draft_wa": { "type": "string", "maxLength": 2500 },
+        "draft_email": { "type": "string", "maxLength": 3500 },
+        "draft_reply": { "type": "string", "maxLength": 1200 },
+        "is_favorite": { "type": "boolean" },
+        "not_fit_reason": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "contacted_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "name", "company", "source", "detected_problem", "fit_score", "status", "created_at", "updated_at"]
+    },
+    "LeadNote": {
+      "title": "LeadNote",
+      "description": "Catatan follow-up dan aktivitas untuk satu prospek.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "lead_id": { "type": "string", "maxLength": 128 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "author": { "type": "string", "maxLength": 100 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "lead_id", "content", "author", "created_at"]
+    },
+    "IcpProfile": {
+      "title": "IcpProfile",
+      "description": "Profil bisnis dan kriteria klien ideal (ICP) milik pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "business_name": { "type": "string", "maxLength": 160 },
+        "website_url": { "type": "string", "maxLength": 1024 },
+        "service_offer": { "type": "string", "maxLength": 1000 },
+        "target_niche": { "type": "string", "maxLength": 600 },
+        "target_locations": { "type": "string", "maxLength": 400 },
+        "target_keywords": { "type": "string", "maxLength": 800 },
+        "avoid_keywords": { "type": "string", "maxLength": 800 },
+        "tone": { "type": "string", "maxLength": 32 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "business_name", "service_offer", "target_niche", "tone", "updated_at"]
+    },
+    "RadarRun": {
+      "title": "RadarRun",
+      "description": "Riwayat eksekusi pemindaian Radar AI.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "prompt": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "maxLength": 40 },
+        "total_found": { "type": "number" },
+        "total_qualified": { "type": "number" },
+        "mode": { "type": "string", "maxLength": 20 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "prompt", "source", "total_found", "total_qualified", "mode", "created_at"]
+    }
+  },
+  "firestore": {
+    "/leads/{leadId}": {
+      "schema": "Lead",
+      "description": "Prospek calon klien milik masing-masing pengguna (owner-scoped)."
+    },
+    "/leadNotes/{noteId}": {
+      "schema": "LeadNote",
+      "description": "Catatan follow-up prospek milik masing-masing pengguna (owner-scoped)."
+    },
+    "/icpProfiles/{userId}": {
+      "schema": "IcpProfile",
+      "description": "Profil ICP pribadi per pengguna."
+    },
+    "/radarRuns/{runId}": {
+      "schema": "RadarRun",
+      "description": "Riwayat pemindaian Radar AI milik pengguna."
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyDBLoAd7PO81awyOIlrF_12UUOr068R3mI",
+  "appId": "1:376288588923:web:5ad8d1d9219e7bd65d1ede",
+  "authDomain": "cryptic-chalice-ktpdm.firebaseapp.com",
+  "messagingSenderId": "376288588923",
+  "projectId": "cryptic-chalice-ktpdm",
+  "projectNumber": "376288588923",
+  "storageBucket": "cryptic-chalice-ktpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "radarlead-db"
+}

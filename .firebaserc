@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "cryptic-chalice-ktpdm",
+    "production": "cryptic-chalice-ktpdm"
+  }
+}

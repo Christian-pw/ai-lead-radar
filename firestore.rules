@@ -1,0 +1,438 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (from firebase-blueprint.json)
+// ===============================================================
+//
+// Collection: /leads/{leadId}
+// Document ID: string (e.g., "lead-001" or generated ID)
+// Fields:
+//   - ownerId: string (required, immutable, 1..128) - UID of the lead owner
+//   - name: string (required, 1..120) - Contact person name
+//   - company: string (required, 1..160) - Business/company name
+//   - source: string (required, enum: 'Google Maps' | 'Threads' | 'X' | 'LinkedIn' | 'Instagram' | 'E-Commerce', <= 40)
+//   - detected_problem: string (required, 1..500) - Detected pain point/opportunity
+//   - fit_score: number (required, 0..100) - ICP fit score
+//   - status: string (required, enum: 'BARU' | 'SIAP_KIRIM' | 'DIKONTAK' | 'DIBALAS' | 'MEETING' | 'CLOSING' | 'SKIP', <= 32)
+//   - created_at: string (required, immutable, ISO 8601, <= 64) - Creation timestamp
+//   - updated_at: string (required, ISO 8601, <= 64) - Last update timestamp
+//   - role: string (optional, <= 120) - Contact role/title
+//   - city: string (optional, <= 100) - City/location
+//   - signal_title: string (optional, <= 240) - Signal headline
+//   - signal_excerpt: string (optional, <= 1000) - Signal snippet/quote
+//   - signal_url: string (optional, empty or http(s) URL, <= 1024) - Source URL
+//   - website_url: string (optional, empty or http(s) URL, <= 1024) - Company website
+//   - whatsapp: string (optional, <= 32) - WhatsApp number
+//   - email: string (optional, empty or valid email, <= 254) - Contact email
+//   - social_handle: string (optional, <= 120) - Social media handle
+//   - fit_reason: string (optional, <= 600) - Rationale for fit_score
+//   - draft_wa: string (optional, <= 2500) - WhatsApp outreach draft
+//   - draft_email: string (optional, <= 3500) - Email outreach draft
+//   - draft_reply: string (optional, <= 1200) - Social reply draft
+//   - is_favorite: bool (optional) - Favorite flag
+//   - not_fit_reason: string (optional, <= 300) - Reason when skipped/not fit
+//   - contacted_at: string | null (optional, null, empty, or ISO 8601, <= 64) - First contact timestamp
+//
+// Collection: /leadNotes/{noteId}
+// Document ID: string (e.g., "note-xxxx" or generated ID)
+// Fields:
+//   - ownerId: string (required, immutable, 1..128) - UID of the note owner
+//   - lead_id: string (required, immutable, 1..128, [a-zA-Z0-9_-]+) - Parent Lead document ID
+//   - content: string (required, 1..2000) - Follow-up note text
+//   - author: string (required, 1..100) - Note author label
+//   - created_at: string (required, immutable, ISO 8601, <= 64) - Creation timestamp
+//
+// Collection: /icpProfiles/{userId}
+// Document ID: {userId} matching request.auth.uid
+// Fields:
+//   - ownerId: string (required, immutable, == userId, 1..128) - UID of profile owner
+//   - business_name: string (required, 1..160) - User's business name
+//   - service_offer: string (required, 1..1000) - Core service offering
+//   - target_niche: string (required, 1..600) - Ideal client niche
+//   - tone: string (required, enum: 'santai' | 'profesional' | 'singkat', <= 32) - Outreach tone
+//   - updated_at: string (required, ISO 8601, <= 64) - Last update timestamp
+//   - website_url: string (optional, empty or http(s) URL, <= 1024) - Business website
+//   - target_locations: string (optional, <= 400) - Target geographies
+//   - target_keywords: string (optional, <= 800) - Inclusion keywords
+//   - avoid_keywords: string (optional, <= 800) - Exclusion keywords
+//
+// Collection: /radarRuns/{runId}
+// Document ID: string (e.g., "run-xxxx" or generated ID)
+// Fields:
+//   - ownerId: string (required, 1..128) - UID of the run owner
+//   - prompt: string (required, 1..500) - Radar search prompt
+//   - source: string (required, enum: 'Semua' | LeadSource, <= 40) - Target source filter
+//   - total_found: number (required, 0..100000) - Total prospects discovered
+//   - total_qualified: number (required, 0..total_found) - Qualified prospects count
+//   - mode: string (required, enum: 'simulasi' | 'live', <= 20) - Execution mode
+//   - created_at: string (required, ISO 8601, <= 64) - Execution timestamp
+//
+// ===============================================================
+// Access Matrix
+// ===============================================================
+//
+// /leads/{leadId}
+//   - get, list: Owner only (resource.data.ownerId == request.auth.uid)
+//   - create: Authenticated owner (request.resource.data.ownerId == request.auth.uid) + isValidLead
+//   - update: Owner only; ownerId & created_at immutable + isValidLead
+//   - delete: Owner only (resource.data.ownerId == request.auth.uid)
+//
+// /leadNotes/{noteId}
+//   - get, list: Owner only (resource.data.ownerId == request.auth.uid)
+//   - create: Authenticated owner (request.resource.data.ownerId == request.auth.uid)
+//             + parent /leads/{lead_id} exists and belongs to request.auth.uid + isValidLeadNote
+//   - update: Owner only; ownerId, lead_id, created_at immutable (mutable: content, author) + isValidLeadNote
+//   - delete: Owner only (resource.data.ownerId == request.auth.uid)
+//
+// /icpProfiles/{userId}
+//   - get: Owner only (request.auth.uid == userId)
+//   - list: Owner only (resource.data.ownerId == request.auth.uid)
+//   - create: Owner only (request.auth.uid == userId && request.resource.data.ownerId == userId) + isValidIcpProfile
+//   - update: Owner only (request.auth.uid == userId && resource.data.ownerId == userId); ownerId immutable + isValidIcpProfile
+//   - delete: Owner only (request.auth.uid == userId && resource.data.ownerId == userId)
+//
+// /radarRuns/{runId}
+//   - get, list: Owner only (resource.data.ownerId == request.auth.uid)
+//   - create: Authenticated owner (request.resource.data.ownerId == request.auth.uid) + isValidRadarRun
+//   - update: Denied (immutable audit log)
+//   - delete: Owner only (resource.data.ownerId == request.auth.uid)
+//
+// All other paths: Default deny (read, write: false)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Ownership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Type, Format & Size Validation Helpers (CEL-safe, no ternaries)
+    // ===============================================================
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidUrl(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        (val.matches("^https://.*") || val.matches("^http://.*"));
+    }
+
+    function isOptionalUrl(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+          (data[field].size() == 0 || isValidUrl(data[field], maxLen)));
+    }
+
+    function isValidEmail(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        val.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isOptionalEmail(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+          (data[field].size() == 0 || isValidEmail(data[field], maxLen)));
+    }
+
+    function isValidIsoDateString(val) {
+      return val is string &&
+        val.size() >= 19 &&
+        val.size() <= 64 &&
+        val.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})?$");
+    }
+
+    function isOptionalIsoDateOrNull(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+          (data[field].size() == 0 || isValidIsoDateString(data[field])));
+    }
+
+    function isValidLeadSource(val) {
+      return val is string &&
+        val.size() <= 40 &&
+        val in ['Google Maps', 'Threads', 'X', 'LinkedIn', 'Instagram', 'E-Commerce'];
+    }
+
+    function isValidRadarSource(val) {
+      return val is string &&
+        val.size() <= 40 &&
+        val in ['Semua', 'Google Maps', 'Threads', 'X', 'LinkedIn', 'Instagram', 'E-Commerce'];
+    }
+
+    function isValidLeadStatus(val) {
+      return val is string &&
+        val.size() <= 32 &&
+        val in ['BARU', 'SIAP_KIRIM', 'DIKONTAK', 'DIBALAS', 'MEETING', 'CLOSING', 'SKIP'];
+    }
+
+    function isValidTone(val) {
+      return val is string &&
+        val.size() <= 32 &&
+        val in ['santai', 'profesional', 'singkat'];
+    }
+
+    function isValidRadarMode(val) {
+      return val is string &&
+        val.size() <= 20 &&
+        val in ['simulasi', 'live'];
+    }
+
+    // ===============================================================
+    // Domain Validators (enforced on both create and update)
+    // ===============================================================
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'company',
+          'source',
+          'detected_problem',
+          'fit_score',
+          'status',
+          'created_at',
+          'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'company',
+          'role',
+          'source',
+          'city',
+          'signal_title',
+          'signal_excerpt',
+          'signal_url',
+          'website_url',
+          'detected_problem',
+          'whatsapp',
+          'email',
+          'social_handle',
+          'fit_score',
+          'fit_reason',
+          'status',
+          'draft_wa',
+          'draft_email',
+          'draft_reply',
+          'is_favorite',
+          'not_fit_reason',
+          'created_at',
+          'contacted_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.ownerId, 128) &&
+        isNonEmptyString(data.name, 120) &&
+        isNonEmptyString(data.company, 160) &&
+        isValidLeadSource(data.source) &&
+        isNonEmptyString(data.detected_problem, 500) &&
+        data.fit_score is number &&
+        data.fit_score >= 0 &&
+        data.fit_score <= 100 &&
+        isValidLeadStatus(data.status) &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalString(data, 'role', 120) &&
+        isOptionalString(data, 'city', 100) &&
+        isOptionalString(data, 'signal_title', 240) &&
+        isOptionalString(data, 'signal_excerpt', 1000) &&
+        isOptionalUrl(data, 'signal_url', 1024) &&
+        isOptionalUrl(data, 'website_url', 1024) &&
+        isOptionalString(data, 'whatsapp', 32) &&
+        isOptionalEmail(data, 'email', 254) &&
+        isOptionalString(data, 'social_handle', 120) &&
+        isOptionalString(data, 'fit_reason', 600) &&
+        isOptionalString(data, 'draft_wa', 2500) &&
+        isOptionalString(data, 'draft_email', 3500) &&
+        isOptionalString(data, 'draft_reply', 1200) &&
+        isOptionalBool(data, 'is_favorite') &&
+        isOptionalString(data, 'not_fit_reason', 300) &&
+        isOptionalIsoDateOrNull(data, 'contacted_at');
+    }
+
+    function isValidLeadNote(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'lead_id',
+          'content',
+          'author',
+          'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'lead_id',
+          'content',
+          'author',
+          'created_at'
+        ]) &&
+        isNonEmptyString(data.ownerId, 128) &&
+        isNonEmptyString(data.lead_id, 128) &&
+        data.lead_id.matches("^[a-zA-Z0-9_-]+$") &&
+        isNonEmptyString(data.content, 2000) &&
+        isNonEmptyString(data.author, 100) &&
+        isValidIsoDateString(data.created_at);
+    }
+
+    function isValidIcpProfile(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'business_name',
+          'service_offer',
+          'target_niche',
+          'tone',
+          'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'business_name',
+          'website_url',
+          'service_offer',
+          'target_niche',
+          'target_locations',
+          'target_keywords',
+          'avoid_keywords',
+          'tone',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.ownerId, 128) &&
+        isNonEmptyString(data.business_name, 160) &&
+        isNonEmptyString(data.service_offer, 1000) &&
+        isNonEmptyString(data.target_niche, 600) &&
+        isValidTone(data.tone) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalUrl(data, 'website_url', 1024) &&
+        isOptionalString(data, 'target_locations', 400) &&
+        isOptionalString(data, 'target_keywords', 800) &&
+        isOptionalString(data, 'avoid_keywords', 800);
+    }
+
+    function isValidRadarRun(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'prompt',
+          'source',
+          'total_found',
+          'total_qualified',
+          'mode',
+          'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'prompt',
+          'source',
+          'total_found',
+          'total_qualified',
+          'mode',
+          'created_at'
+        ]) &&
+        isNonEmptyString(data.ownerId, 128) &&
+        isNonEmptyString(data.prompt, 500) &&
+        isValidRadarSource(data.source) &&
+        data.total_found is number &&
+        data.total_found >= 0 &&
+        data.total_found <= 100000 &&
+        data.total_qualified is number &&
+        data.total_qualified >= 0 &&
+        data.total_qualified <= data.total_found &&
+        isValidRadarMode(data.mode) &&
+        isValidIsoDateString(data.created_at);
+    }
+
+    // ===============================================================
+    // Collection Match Rules
+    // ===============================================================
+
+    match /leads/{leadId} {
+      allow get, list: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+        isValidLead(request.resource.data) &&
+        request.resource.data.ownerId == request.auth.uid;
+
+      allow update: if isDocOwner() &&
+        areImmutableFieldsUnchanged(['ownerId', 'created_at']) &&
+        isValidLead(request.resource.data);
+
+      allow delete: if isDocOwner();
+    }
+
+    match /leadNotes/{noteId} {
+      allow get, list: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+        isValidLeadNote(request.resource.data) &&
+        request.resource.data.ownerId == request.auth.uid &&
+        exists(/databases/$(database)/documents/leads/$(request.resource.data.lead_id)) &&
+        get(/databases/$(database)/documents/leads/$(request.resource.data.lead_id)).data.ownerId == request.auth.uid;
+
+      allow update: if isDocOwner() &&
+        areImmutableFieldsUnchanged(['ownerId', 'lead_id', 'created_at']) &&
+        isValidLeadNote(request.resource.data);
+
+      allow delete: if isDocOwner();
+    }
+
+    match /icpProfiles/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId) &&
+        isValidIcpProfile(request.resource.data) &&
+        request.resource.data.ownerId == userId;
+
+      allow update: if isOwner(userId) &&
+        resource.data.ownerId == userId &&
+        areImmutableFieldsUnchanged(['ownerId']) &&
+        isValidIcpProfile(request.resource.data);
+
+      allow delete: if isOwner(userId) && resource.data.ownerId == userId;
+    }
+
+    match /radarRuns/{runId} {
+      allow get, list: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+        isValidRadarRun(request.resource.data) &&
+        request.resource.data.ownerId == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isDocOwner();
+    }
+
+    // Explicit default deny for all unmatched collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
