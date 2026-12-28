@@ -4,6 +4,7 @@ import {
   createLead,
   deleteLeads,
   getDashboardStats,
+  hydrateFromFirestoreOnce,
   listLeads,
   listRadarRuns,
 } from "@/lib/db";
@@ -11,6 +12,7 @@ import type { LeadSource, LeadStatus } from "@/lib/types";
 import { normalizeIndonesianPhone } from "@/lib/radar-engine";
 
 export async function GET(req: NextRequest) {
+  await hydrateFromFirestoreOnce();
   const { searchParams } = new URL(req.url);
   const tab = searchParams.get("tab") || "semua";
   const source = searchParams.get("source") || "ALL";

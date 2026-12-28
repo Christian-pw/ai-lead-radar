@@ -13,6 +13,8 @@ import type {
   RadarRun,
 } from "./types";
 import {
+  deleteLeadFromFirestore,
+  fetchLeadsFromFirestore,
   getFirebaseConfig,
   syncIcpToFirestore,
   syncLeadToFirestore,
@@ -20,8 +22,24 @@ import {
   syncRadarRunToFirestore,
 } from "./firestore-sync";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DB_PATH = path.join(DATA_DIR, "lead-radar.db");
+function resolveDataDir(): string {
+  const preferred =
+    process.env.RADARLEAD_DATA_DIR ||
+    (process.env.K_SERVICE ? "/tmp/radarlead-data" : path.join(process.cwd(), "data"));
+  try {
+    if (!fs.existsSync(preferred)) {
+      fs.mkdirSync(preferred, { recursive: true });
+    }
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    const fallback = "/tmp/radarlead-data";
+    if (!fs.existsSync(fallback)) {
+      fs.mkdirSync(fallback, { recursive: true });
+    }
+    return fallback;
+  }
+}
 
 let dbInstance: Database.Database | null = null;
 
@@ -32,11 +50,10 @@ function todayDateStr(): string {
 export function getDb(): Database.Database {
   if (dbInstance) return dbInstance;
 
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
+  const dataDir = resolveDataDir();
+  const dbPath = path.join(dataDir, "lead-radar.db");
 
-  const db = new Database(DB_PATH);
+  const db = new Database(dbPath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
 
@@ -675,11 +692,52 @@ export function updateLead(
   return updated;
 }
 
+let hydrationPromise: Promise<void> | null = null;
+
+export async function hydrateFromFirestoreOnce(): Promise<void> {
+  if (hydrationPromise) return hydrationPromise;
+  hydrationPromise = (async () => {
+    try {
+      const remoteLeads = await fetchLeadsFromFirestore(150);
+      if (!remoteLeads.length) return;
+      const db = getDb();
+      const upsert = db.prepare(`
+        INSERT OR IGNORE INTO leads (
+          id, name, company, role, source, city, signal_title, signal_excerpt,
+          signal_url, website_url, detected_problem, whatsapp, email, social_handle,
+          fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
+          is_favorite, not_fit_reason, created_at, contacted_at, updated_at
+        ) VALUES (
+          @id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
+          @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
+          @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
+          @is_favorite, @not_fit_reason, @created_at, @contacted_at, @updated_at
+        )
+      `);
+      const tx = db.transaction((items: Lead[]) => {
+        for (const l of items) {
+          upsert.run({
+            ...l,
+            is_favorite: l.is_favorite ? 1 : 0,
+          });
+        }
+      });
+      tx(remoteLeads);
+    } catch {
+      // Never block app startup if Firestore hydration is unavailable
+    }
+  })();
+  return hydrationPromise;
+}
+
 export function deleteLeads(ids: string[]): number {
   if (!ids.length) return 0;
   const db = getDb();
   const placeholders = ids.map(() => "?").join(",");
   const info = db.prepare(`DELETE FROM leads WHERE id IN (${placeholders})`).run(...ids);
+  for (const id of ids) {
+    void deleteLeadFromFirestore(id).catch(() => {});
+  }
   return info.changes;
 }
 

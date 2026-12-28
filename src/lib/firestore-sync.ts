@@ -57,6 +57,9 @@ function getAccessTokenFromEnv(): string | null {
       // fall through
     }
   }
+  if (process.env.K_SERVICE) {
+    return null;
+  }
   if (cachedCliToken && Date.now() < cachedCliToken.expiresAt) {
     return cachedCliToken.token;
   }
@@ -245,3 +248,98 @@ export async function syncRadarRunToFirestore(
     created_at: run.created_at,
   });
 }
+
+export async function deleteLeadFromFirestore(id: string): Promise<boolean> {
+  const { projectId, databaseId, configured } = getFirebaseConfig();
+  if (!configured) return false;
+  const token = getAccessTokenFromEnv();
+  if (token) {
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(databaseId)}/documents/leads/${encodeURIComponent(id)}`;
+      const res = await fetch(url, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "X-Goog-User-Project": projectId,
+        },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok || res.status === 404) return true;
+    } catch {
+      // fallback to admin SDK
+    }
+  }
+  const adminDb = await getAdminFirestore();
+  if (!adminDb) return false;
+  try {
+    await adminDb.collection("leads").doc(id).delete();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseFirestoreDoc(id: string, data: Record<string, unknown>): Lead {
+  const now = new Date().toISOString();
+  const str = (v: unknown, fb = "") => (typeof v === "string" ? v : v == null ? fb : String(v));
+  const num = (v: unknown, fb = 80) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fb;
+  };
+  return {
+    id,
+    name: str(data.name, "Tim Bisnis"),
+    company: str(data.company, "Bisnis Tanpa Nama"),
+    role: str(data.role, ""),
+    source: str(data.source, "Google Maps") as Lead["source"],
+    city: str(data.city, ""),
+    signal_title: str(data.signal_title, ""),
+    signal_excerpt: str(data.signal_excerpt, ""),
+    signal_url: str(data.signal_url, ""),
+    website_url: str(data.website_url, ""),
+    detected_problem: str(data.detected_problem, ""),
+    whatsapp: str(data.whatsapp, ""),
+    email: str(data.email, ""),
+    social_handle: str(data.social_handle, ""),
+    fit_score: Math.max(0, Math.min(100, Math.round(num(data.fit_score, 80)))),
+    fit_reason: str(data.fit_reason, ""),
+    status: str(data.status, "BARU") as Lead["status"],
+    draft_wa: str(data.draft_wa, ""),
+    draft_email: str(data.draft_email, ""),
+    draft_reply: str(data.draft_reply, ""),
+    is_favorite: Boolean(data.is_favorite),
+    not_fit_reason: str(data.not_fit_reason, ""),
+    created_at: str(data.created_at, now),
+    contacted_at: str(data.contacted_at, "") || null,
+    updated_at: str(data.updated_at, now),
+  };
+}
+
+export async function fetchLeadsFromFirestore(limitCount = 150): Promise<Lead[]> {
+  const { configured } = getFirebaseConfig();
+  if (!configured) return [];
+
+  const adminDb = await getAdminFirestore();
+  if (!adminDb) return [];
+  try {
+    const snap = await Promise.race([
+      adminDb.collection("leads").limit(limitCount).get(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Firestore hydration timeout")), 4000)
+      ),
+    ]);
+    const leads: Lead[] = [];
+    snap.forEach((doc) => {
+      const data = doc.data() as Record<string, unknown>;
+      if (data && data.company) {
+        leads.push(parseFirestoreDoc(doc.id, data));
+      }
+    });
+    return leads;
+  } catch {
+    return [];
+  }
+}
+

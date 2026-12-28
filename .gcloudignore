@@ -1,0 +1,24 @@
+# Keep runtime artifacts for Cloud Run --no-build (node_modules/, .next/, public/, src/, package.json, next.config.mjs, firebase-applet-config.json)
+.git/
+.gitignore
+.env
+.env.*
+data/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.next/cache/
+node_modules/.cache/
+.cache/
+.turbo/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo
+*.log
+npm-debug.log*
+README.md
+AGENTS.md
+Dockerfile
+.dockerignore
