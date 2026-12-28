@@ -24,7 +24,8 @@ interface RawCandidate {
 }
 
 export function normalizeIndonesianPhone(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
+  const withoutQuery = raw.split("?")[0].split("#")[0];
+  const digits = withoutQuery.replace(/\D/g, "");
   if (!digits) return "";
   if (digits.startsWith("0")) return `62${digits.slice(1)}`;
   if (digits.startsWith("8")) return `62${digits}`;
@@ -220,6 +221,7 @@ Kembalikan JSON array dengan skema:
     try {
       const res = await fetch(endpoint, {
         method: "POST",
+        signal: AbortSignal.timeout(20000),
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
