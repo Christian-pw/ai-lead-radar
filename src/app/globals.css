@@ -1,26 +1,181 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --canvas: #f7f7f9;
+  --surface: #ffffff;
+  --ink: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #9ca3af;
+  --border-hairline: #eaecef;
+  --accent: #f97316;
+  --accent-hover: #ea580c;
+  --accent-soft: #fff4ec;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-background: var(--canvas);
+  --color-foreground: var(--ink);
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
+  --font-heading: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-heading {
+  font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Milkinside-inspired ultra-subtle ambient glows on luminous white cards */
+.ambient-card-orange {
+  background-image: radial-gradient(
+    75% 55% at 50% 108%,
+    rgba(249, 115, 22, 0.11) 0%,
+    rgba(249, 115, 22, 0) 72%
+  );
+}
+
+.ambient-card-emerald {
+  background-image: radial-gradient(
+    75% 55% at 50% 108%,
+    rgba(34, 197, 94, 0.11) 0%,
+    rgba(34, 197, 94, 0) 72%
+  );
+}
+
+.ambient-card-amber {
+  background-image: radial-gradient(
+    75% 55% at 50% 108%,
+    rgba(245, 158, 11, 0.11) 0%,
+    rgba(245, 158, 11, 0) 72%
+  );
+}
+
+.ambient-ai-bar {
+  background-image: radial-gradient(
+    65% 130% at 50% -25%,
+    rgba(249, 115, 22, 0.08) 0%,
+    rgba(255, 255, 255, 0) 70%
+  );
+}
+
+/* Modern Web Guidance: Native <dialog> modal & slide-over drawer */
+dialog:modal {
+  overscroll-behavior: contain;
+  border: none;
+  padding: 0;
+  background: transparent;
+  max-height: 100dvh;
+  max-width: 100vw;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(3px);
+}
+
+dialog.lead-drawer[open] {
+  display: flex;
+  margin-inline-start: auto;
+  margin-inline-end: 0;
+  margin-block: 0;
+  height: 100dvh;
+  width: min(560px, 100vw);
+  animation: drawerSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog.center-modal[open] {
+  display: flex;
+  margin: auto;
+  width: min(560px, calc(100vw - 2rem));
+  animation: modalFadeIn 180ms ease-out;
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Modern Web Guidance: Responsive container-aware data table */
+.lead-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.lead-table-wrapper table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.lead-table-wrapper thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+@container (width < 720px) {
+  .lead-table-wrapper table,
+  .lead-table-wrapper thead,
+  .lead-table-wrapper tbody,
+  .lead-table-wrapper tr,
+  .lead-table-wrapper th,
+  .lead-table-wrapper td {
+    display: block;
+  }
+
+  .lead-table-wrapper thead {
+    display: none;
+  }
+
+  .lead-table-wrapper tbody tr {
+    margin-block-end: 0.75rem;
+    border: 1px solid #eaecef;
+    border-radius: 14px;
+    padding: 0.75rem;
+    background: #ffffff;
+  }
+
+  .lead-table-wrapper tbody td {
+    padding: 0.35rem 0;
+    border: none;
+  }
+
+  .lead-table-wrapper tbody td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #9ca3af;
+    margin-inline-end: 0.35rem;
+  }
 }
