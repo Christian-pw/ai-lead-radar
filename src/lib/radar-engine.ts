@@ -287,7 +287,7 @@ async function fetchFromSerper(
   return { candidates, resolvedSource };
 }
 
-import { drafts, evaluate, instructions } from "./qualification";
+import { drafts, evaluateBatch, instructions } from "./qualification";
 
 async function askGemini<T>(
   key: string,
@@ -307,7 +307,7 @@ async function askGemini<T>(
           ":generateContent",
         {
           method: "POST",
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(30000),
           headers: {
             "Content-Type": "application/json",
             "x-goog-api-key": key,
@@ -320,6 +320,10 @@ async function askGemini<T>(
             generationConfig: {
               responseMimeType: "application/json",
               temperature: 0,
+              ...(instruction===instructions?{responseSchema:{
+                type:"ARRAY",items:{type:"OBJECT",required:["index","intent","fit","problem","budget","service"],
+                properties:{index:{type:"INTEGER"},intent:{type:"STRING"},fit:{type:"STRING"},problem:{type:"STRING"},budget:{type:"STRING"},service:{type:"STRING"}}}
+              }}:{}),
             },
           }),
         },
@@ -408,7 +412,7 @@ export async function runRadarSearch(params: {
           excerpt: c.signal_excerpt,
         })),
       },
-      (raw) => evaluate(raw, candidates, Date.now(), icp.service_offer),
+      (raw) => evaluateBatch(raw, candidates, Date.now(), icp.service_offer),
     );
     const savedLeads: Lead[] = [];
     const existing = listLeads(undefined, ownerId);

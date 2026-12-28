@@ -213,3 +213,20 @@ export function drafts(
     draft_reply: reply,
   };
 }
+
+// An invalid row cannot qualify or invalidate another candidate.
+export function evaluateBatch(raw:unknown,candidates:Candidate[],now:number,offer:string) {
+  if(!Array.isArray(raw)||!raw.length||raw.length>candidates.length)return null;
+  const results: NonNullable<ReturnType<typeof evaluate>>=new Map();
+  let valid=0;
+  for(const row of raw){
+    const i=row?.index;
+    if(!Number.isInteger(i)||!candidates[i]||raw.filter(other=>other?.index===i).length!==1)continue;
+    const parsed=evaluate([{...row,index:0}],[candidates[i]],now,offer);
+    if(!parsed)continue;
+    valid++;
+    const score=parsed.get(0);
+    if(score)results.set(i,score);
+  }
+  return valid?results:null;
+}

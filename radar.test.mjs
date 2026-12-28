@@ -205,3 +205,11 @@ test("unavailable source is capped and never supplies contact details",async()=>
  assert.equal(l.fit_score,69);
  assert.equal(l.whatsapp,"");
 });
+
+test("invalid or duplicate rows cannot poison valid evidence in a batch",()=>{
+ const {evaluateBatch}=load("./qualification");
+ const ratings=evaluateBatch([{...row,fit:"fabricated"},{...row,index:1}],[c,c],Date.now(),"");
+ assert.equal(ratings.has(0),false);
+ assert.equal(ratings.get(1).score,100);
+ assert.equal(evaluateBatch([row,row],[c,c],Date.now(),""),null);
+});

@@ -155,14 +155,7 @@ export function Workspace({
               break;
             }
             found.push(...data.leads);
-            notes.push(
-              source +
-                " · " +
-                data.leads.length +
-                (data.notice && /gagal|tidak tersedia|kuota/i.test(data.notice)
-                  ? " " + data.notice
-                  : ""),
-            );
+            notes.push(source+" · "+(data.notice||data.leads.length+" hasil"));
           } catch {
             notes.push(source + " gagal terhubung");
             break;
