@@ -139,3 +139,21 @@ test("draft personalization only accepts a service from the owner profile",async
   assert.equal(invalid.mode,"template");
   assert.doesNotMatch(invalid.draft_wa,/website Anda lambat/);
 });
+
+test("legacy model 404 retries with the supported Flash Lite alias",async()=>{
+  const owner="legacy-model";
+  db.updateSettings({...keys,gemini_model:"gemini-2.5-flash-lite",auto_telegram_digest:false},owner);
+  mock(()=>[row]);
+  const transport=globalThis.fetch;
+  const attempts=[];
+  globalThis.fetch=async (url,options)=>{
+    if(url.includes("googleapis.com")){
+      attempts.push(url.split("/models/")[1].split(":")[0]);
+      if(attempts.length===1)return new Response("",{status:404});
+    }
+    return transport(url,options);
+  };
+  const result=await run(owner);
+  assert.deepEqual(attempts,["gemini-2.5-flash-lite","gemini-flash-lite-latest"]);
+  assert.equal(result.totalQualified,1);
+});

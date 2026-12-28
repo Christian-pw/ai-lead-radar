@@ -127,7 +127,7 @@ export function getDb(): Database.Database {
       apify_token TEXT DEFAULT '',
       telegram_bot_token TEXT DEFAULT '',
       telegram_chat_id TEXT DEFAULT '',
-      gemini_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash-lite',
+      gemini_model TEXT NOT NULL DEFAULT 'gemini-flash-lite-latest',
       daily_safe_limit INTEGER NOT NULL DEFAULT 15,
       serper_used INTEGER NOT NULL DEFAULT 0,
       serper_limit INTEGER NOT NULL DEFAULT 2500,
@@ -193,7 +193,7 @@ function ensureOwnerBaseRows(db: Database.Database, ownerId: string) {
         owner_id, gemini_api_key, serper_api_key, apify_token, telegram_bot_token,
         telegram_chat_id, gemini_model, daily_safe_limit, serper_used,
         serper_limit, sent_today, sent_today_date, auto_telegram_digest
-      ) VALUES (?, '', '', '', '', '', 'gemini-2.5-flash-lite', 15, 0, 2500, 0, ?, 1)
+      ) VALUES (?, '', '', '', '', '', 'gemini-flash-lite-latest', 15, 0, 2500, 0, ?, 1)
     `).run(ownerId, today);
   }
 }
@@ -268,7 +268,7 @@ export async function hydrateUserFromFirestore(
           apify_token: remote.settings.apify_token || "",
           telegram_bot_token: remote.settings.telegram_bot_token || "",
           telegram_chat_id: remote.settings.telegram_chat_id || "",
-          gemini_model: remote.settings.gemini_model || "gemini-2.5-flash-lite",
+          gemini_model: remote.settings.gemini_model || "gemini-flash-lite-latest",
           daily_safe_limit: Number(remote.settings.daily_safe_limit ?? 15) || 15,
           serper_used: Number(remote.settings.serper_used ?? 0) || 0,
           serper_limit: Number(remote.settings.serper_limit ?? 2500) || 2500,
@@ -676,7 +676,7 @@ export function getSettingsRaw(ownerId = DEFAULT_OWNER_ID): AppSettings {
     apify_token: String(row.apify_token || "") || process.env.APIFY_TOKEN || "",
     telegram_bot_token: String(row.telegram_bot_token || "") || process.env.TELEGRAM_BOT_TOKEN || "",
     telegram_chat_id: String(row.telegram_chat_id || "") || process.env.TELEGRAM_CHAT_ID || "",
-    gemini_model: String(row.gemini_model || "gemini-2.5-flash-lite"),
+    gemini_model: String(row.gemini_model || "gemini-flash-lite-latest"),
     daily_safe_limit: Number(row.daily_safe_limit ?? 15) || 15,
     serper_used: Number(row.serper_used ?? 0) || 0,
     serper_limit: Number(row.serper_limit ?? 2500) || 2500,

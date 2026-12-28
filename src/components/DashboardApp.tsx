@@ -107,7 +107,7 @@ const EMPTY_SETTINGS: AppSettings = {
   apify_token: "",
   telegram_bot_token: "",
   telegram_chat_id: "",
-  gemini_model: "gemini-2.5-flash-lite",
+  gemini_model: "gemini-flash-lite-latest",
   daily_safe_limit: 15,
   serper_used: 0,
   serper_limit: 2500,

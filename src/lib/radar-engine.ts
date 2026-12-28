@@ -193,7 +193,7 @@ async function askGemini<T>(
   parse: (raw: unknown) => T | null
 ) {
   if (!key) return null;
-  for (const name of new Set([model, "gemini-2.5-flash-lite", "gemini-2.5-flash"].filter(Boolean))) {
+  for (const name of new Set([model, "gemini-flash-lite-latest", "gemini-flash-latest"].filter(Boolean))) {
     try {
       const response = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(name) + ":generateContent",
