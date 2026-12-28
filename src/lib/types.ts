@@ -79,12 +79,20 @@ export interface AppSettings {
   serper_limit: number;
   sent_today: number;
   sent_today_date: string;
+  auto_telegram_digest: boolean;
   has_gemini_key?: boolean;
   has_serper_key?: boolean;
   has_apify_token?: boolean;
   has_telegram?: boolean;
   has_firestore?: boolean;
   firestore_database_id?: string;
+}
+
+export interface AuthUser {
+  uid: string;
+  email: string;
+  name: string;
+  picture: string;
 }
 
 export interface RadarRun {

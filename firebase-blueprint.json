@@ -78,6 +78,28 @@
         "created_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["ownerId", "prompt", "source", "total_found", "total_qualified", "mode", "created_at"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Pengaturan API key pribadi, model Gemini, batas aman anti-ban, kuota Serper, dan preferensi Telegram per pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "gemini_api_key": { "type": "string", "maxLength": 256 },
+        "serper_api_key": { "type": "string", "maxLength": 256 },
+        "apify_token": { "type": "string", "maxLength": 256 },
+        "telegram_bot_token": { "type": "string", "maxLength": 256 },
+        "telegram_chat_id": { "type": "string", "maxLength": 64 },
+        "gemini_model": { "type": "string", "maxLength": 64 },
+        "daily_safe_limit": { "type": "number" },
+        "serper_used": { "type": "number" },
+        "serper_limit": { "type": "number" },
+        "sent_today": { "type": "number" },
+        "sent_today_date": { "type": "string", "maxLength": 16 },
+        "auto_telegram_digest": { "type": "boolean" },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "gemini_model", "daily_safe_limit", "serper_used", "serper_limit", "sent_today", "sent_today_date", "auto_telegram_digest", "updated_at"]
     }
   },
   "firestore": {
@@ -96,6 +118,10 @@
     "/radarRuns/{runId}": {
       "schema": "RadarRun",
       "description": "Riwayat pemindaian Radar AI milik pengguna."
+    },
+    "/userSettings/{userId}": {
+      "schema": "UserSettings",
+      "description": "Pengaturan API key, batas aman kirim, dan notifikasi Telegram pribadi per pengguna (hanya bisa diakses pemilik)."
     }
   }
 }

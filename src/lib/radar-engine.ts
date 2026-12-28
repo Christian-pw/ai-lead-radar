@@ -90,7 +90,8 @@ function buildSearchQuery(prompt: string, source: LeadSource | "Semua"): {
 async function fetchFromSerper(
   apiKey: string,
   prompt: string,
-  source: LeadSource | "Semua"
+  source: LeadSource | "Semua",
+  ownerId: string
 ): Promise<{ candidates: RawCandidate[]; resolvedSource: LeadSource }> {
   const { endpoint, query, resolvedSource } = buildSearchQuery(prompt, source);
   const url = `https://google.serper.dev/${endpoint}`;
@@ -114,7 +115,7 @@ async function fetchFromSerper(
     throw new Error(`Serper API error (${res.status}): ${errText.slice(0, 160)}`);
   }
 
-  incrementSerperUsed(1);
+  incrementSerperUsed(1, ownerId);
   const data = (await res.json()) as Record<string, unknown>;
   const candidates: RawCandidate[] = [];
 
@@ -386,16 +387,19 @@ function generateSimulatedCandidates(
 export async function runRadarSearch(params: {
   prompt: string;
   source: LeadSource | "Semua";
+  ownerId?: string;
 }): Promise<{
   mode: "live" | "simulasi";
   leads: Lead[];
   totalFound: number;
   totalQualified: number;
   notice: string;
+  telegramSent?: boolean;
 }> {
-  const settings = getSettingsRaw();
-  const icp = getIcpProfile();
-  const negativeFeedback = getNotFitFeedback(5);
+  const ownerId = params.ownerId || "workspace-owner";
+  const settings = getSettingsRaw(ownerId);
+  const icp = getIcpProfile(ownerId);
+  const negativeFeedback = getNotFitFeedback(5, ownerId);
 
   const hasSerper = Boolean(settings.serper_api_key);
   const hasGemini = Boolean(settings.gemini_api_key);
@@ -405,17 +409,21 @@ export async function runRadarSearch(params: {
     const { candidates, resolvedSource } = await fetchFromSerper(
       settings.serper_api_key,
       params.prompt,
-      params.source
+      params.source,
+      ownerId
     );
 
     if (candidates.length === 0) {
-      recordRadarRun({
-        prompt: params.prompt,
-        source: resolvedSource,
-        total_found: 0,
-        total_qualified: 0,
-        mode: "live",
-      });
+      recordRadarRun(
+        {
+          prompt: params.prompt,
+          source: resolvedSource,
+          total_found: 0,
+          total_qualified: 0,
+          mode: "live",
+        },
+        ownerId
+      );
       return {
         mode: "live",
         leads: [],
@@ -453,61 +461,89 @@ export async function runRadarSearch(params: {
           ? "Potensi optimasi konversi website & kecepatan layanan chat AI"
           : "Belum mencantumkan website resmi pada profil publik");
 
-      const lead = createLead({
-        ...c,
-        detected_problem: problem,
-        fit_score: fitScore,
-        fit_reason:
-          ai?.fit_reason ||
-          `Ditemukan secara live via Serper (${resolvedSource}) dan cocok dengan kata kunci "${params.prompt}".`,
-        status: fitScore >= 80 ? "SIAP_KIRIM" : "BARU",
-        draft_wa:
-          ai?.draft_wa ||
-          `Halo ${c.name}, saya melihat profil ${c.company} di ${c.source}. Terlihat ada peluang bagus untuk membantu di bagian ${problem.toLowerCase()}. Boleh saya kirimkan demo singkat 1 menit sebagai gambaran gratis?`,
-        draft_email:
-          ai?.draft_email ||
-          `Subjek: Ide untuk ${c.company}\n\nHalo Tim ${c.company},\n\nSaya melihat profil Anda di ${c.source} dan tertarik berbagi demo singkat untuk membantu ${problem.toLowerCase()}.\n\nSalam,\n${icp.business_name}`,
-        draft_reply:
-          ai?.draft_reply ||
-          `Halo Tim ${c.company}, menarik sekali! Jika butuh demo sistem AI/website untuk mempercepat respon pelanggan, boleh saya kirimkan contoh singkatnya.`,
-        is_favorite: fitScore >= 90,
-        not_fit_reason: "",
-      });
+      const lead = createLead(
+        {
+          ...c,
+          detected_problem: problem,
+          fit_score: fitScore,
+          fit_reason:
+            ai?.fit_reason ||
+            `Ditemukan secara live via Serper (${resolvedSource}) dan cocok dengan kata kunci "${params.prompt}".`,
+          status: fitScore >= 80 ? "SIAP_KIRIM" : "BARU",
+          draft_wa:
+            ai?.draft_wa ||
+            `Halo ${c.name}, saya melihat profil ${c.company} di ${c.source}. Terlihat ada peluang bagus untuk membantu di bagian ${problem.toLowerCase()}. Boleh saya kirimkan demo singkat 1 menit sebagai gambaran gratis?`,
+          draft_email:
+            ai?.draft_email ||
+            `Subjek: Ide untuk ${c.company}\n\nHalo Tim ${c.company},\n\nSaya melihat profil Anda di ${c.source} dan tertarik berbagi demo singkat untuk membantu ${problem.toLowerCase()}.\n\nSalam,\n${icp.business_name}`,
+          draft_reply:
+            ai?.draft_reply ||
+            `Halo Tim ${c.company}, menarik sekali! Jika butuh demo sistem AI/website untuk mempercepat respon pelanggan, boleh saya kirimkan contoh singkatnya.`,
+          is_favorite: fitScore >= 90,
+          not_fit_reason: "",
+        },
+        ownerId
+      );
       savedLeads.push(lead);
     }
 
     const qualifiedCount = savedLeads.filter((l) => l.fit_score >= 80).length;
-    recordRadarRun({
-      prompt: params.prompt,
-      source: resolvedSource,
-      total_found: candidates.length,
-      total_qualified: qualifiedCount,
-      mode: "live",
-    });
+    recordRadarRun(
+      {
+        prompt: params.prompt,
+        source: resolvedSource,
+        total_found: candidates.length,
+        total_qualified: qualifiedCount,
+        mode: "live",
+      },
+      ownerId
+    );
+
+    let telegramSent = false;
+    if (
+      settings.auto_telegram_digest &&
+      settings.telegram_bot_token &&
+      settings.telegram_chat_id &&
+      qualifiedCount > 0
+    ) {
+      const tg = await sendTelegramDigest(
+        savedLeads.filter((l) => l.fit_score >= 80),
+        ownerId
+      );
+      telegramSent = tg.ok;
+    }
+
+    const baseNotice = modelUsed
+      ? `Mode Live aktif (Serper + ${modelUsed}): ${candidates.length} kandidat dipindai, ${savedLeads.length} prospek disimpan.`
+      : `Mode Live Serper aktif (Gemini sedang padat/belum diatur): ${savedLeads.length} prospek disimpan dengan skor heuristik.`;
 
     return {
       mode: "live",
       leads: savedLeads,
       totalFound: candidates.length,
       totalQualified: qualifiedCount,
-      notice: modelUsed
-        ? `Mode Live aktif (Serper + ${modelUsed}): ${candidates.length} kandidat dipindai, ${savedLeads.length} prospek disimpan.`
-        : `Mode Live Serper aktif (Gemini sedang padat/belum diatur): ${savedLeads.length} prospek disimpan dengan skor heuristik.`,
+      telegramSent,
+      notice: telegramSent
+        ? `${baseNotice} Ringkasan otomatis terkirim ke Telegram.`
+        : baseNotice,
     };
   }
 
   // SIMULATION MODE (Rp0 without API keys yet)
   const simulated = generateSimulatedCandidates(params.prompt, params.source, icp);
-  const savedLeads = simulated.map((item) => createLead(item));
+  const savedLeads = simulated.map((item) => createLead(item, ownerId));
   const qualifiedCount = savedLeads.filter((l) => l.fit_score >= 80).length;
 
-  recordRadarRun({
-    prompt: params.prompt,
-    source: params.source,
-    total_found: savedLeads.length,
-    total_qualified: qualifiedCount,
-    mode: "simulasi",
-  });
+  recordRadarRun(
+    {
+      prompt: params.prompt,
+      source: params.source,
+      total_found: savedLeads.length,
+      total_qualified: qualifiedCount,
+      mode: "simulasi",
+    },
+    ownerId
+  );
 
   return {
     mode: "simulasi",
@@ -521,10 +557,11 @@ export async function runRadarSearch(params: {
 
 export async function regenerateDraftsForLead(
   lead: Lead,
-  tone: MessageTone
+  tone: MessageTone,
+  ownerId = "workspace-owner"
 ): Promise<{ draft_wa: string; draft_email: string; draft_reply: string; mode: "live" | "simulasi" }> {
-  const settings = getSettingsRaw();
-  const icp = getIcpProfile();
+  const settings = getSettingsRaw(ownerId);
+  const icp = getIcpProfile(ownerId);
 
   if (settings.gemini_api_key) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -554,6 +591,7 @@ Balas dalam JSON murni: {"draft_wa": "...", "draft_email": "...", "draft_reply":
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
       }),
+      signal: AbortSignal.timeout(20000),
     });
 
     if (res.ok) {
@@ -604,8 +642,19 @@ Balas dalam JSON murni: {"draft_wa": "...", "draft_email": "...", "draft_reply":
   };
 }
 
-export async function sendTelegramDigest(leads: Lead[]): Promise<{ ok: boolean; message: string }> {
-  const settings = getSettingsRaw();
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export async function sendTelegramDigest(
+  leads: Lead[],
+  ownerId = "workspace-owner"
+): Promise<{ ok: boolean; message: string }> {
+  const settings = getSettingsRaw(ownerId);
   if (!settings.telegram_bot_token || !settings.telegram_chat_id) {
     return {
       ok: false,
@@ -613,15 +662,26 @@ export async function sendTelegramDigest(leads: Lead[]): Promise<{ ok: boolean; 
     };
   }
 
-  const topLeads = leads.filter((l) => l.status !== "SKIP").slice(0, 5);
+  const topLeads = leads
+    .filter((l) => l.status !== "SKIP")
+    .sort((a, b) => b.fit_score - a.fit_score)
+    .slice(0, 5);
+
+  if (topLeads.length === 0) {
+    return {
+      ok: false,
+      message: "Belum ada prospek aktif untuk dikirim ke Telegram.",
+    };
+  }
+
   const lines = [
-    `📡 *AI Lead Radar — Ringkasan Prospek Terbaik*`,
-    `Ditemukan ${topLeads.length} prospek prioritas siap tindak lanjut:\n`,
+    `<b>📡 RadarLead AI — Ringkasan Prospek Prioritas</b>`,
+    `Ditemukan ${topLeads.length} prospek terbaik siap tindak lanjut:\n`,
     ...topLeads.map((l, idx) => {
       const waLink = l.whatsapp
         ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
-        : l.signal_url;
-      return `${idx + 1}. *${l.company}* (${l.fit_score}% cocok • ${l.source})\n   Masalah: ${l.detected_problem}\n   👉 [Buka Aksi](${waLink})`;
+        : l.signal_url || "https://radarlead-ai.cloud.run";
+      return `${idx + 1}. <b>${escapeHtml(l.company)}</b> (${l.fit_score}% cocok • ${escapeHtml(l.source)})\n   Masalah: ${escapeHtml(l.detected_problem)}\n   👉 <a href="${escapeHtml(waLink)}">Buka Aksi WhatsApp / Sinyal</a>`;
     }),
   ];
 
@@ -632,9 +692,10 @@ export async function sendTelegramDigest(leads: Lead[]): Promise<{ ok: boolean; 
     body: JSON.stringify({
       chat_id: settings.telegram_chat_id,
       text: lines.join("\n"),
-      parse_mode: "Markdown",
+      parse_mode: "HTML",
       disable_web_page_preview: true,
     }),
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!res.ok) {
@@ -642,5 +703,5 @@ export async function sendTelegramDigest(leads: Lead[]): Promise<{ ok: boolean; 
     return { ok: false, message: `Gagal kirim Telegram: ${err.slice(0, 140)}` };
   }
 
-  return { ok: true, message: "Ringkasan 5 prospek terbaik berhasil dikirim ke Telegram!" };
+  return { ok: true, message: `Ringkasan ${topLeads.length} prospek terbaik berhasil dikirim ke Telegram!` };
 }

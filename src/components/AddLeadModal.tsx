@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { Lead, LeadSource } from "@/lib/types";
+import { authFetch } from "@/lib/firebase-client";
 import { X } from "lucide-react";
 
 const SOURCES: LeadSource[] = [
@@ -55,7 +56,7 @@ export function AddLeadModal({
     if (!company.trim()) return;
     setSubmitting(true);
     try {
-      const res = await fetch("/api/leads", {
+      const res = await authFetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -14,13 +14,16 @@ import type {
 } from "./types";
 import {
   deleteLeadFromFirestore,
-  fetchLeadsFromFirestore,
+  fetchUserWorkspaceFromFirestore,
   getFirebaseConfig,
   syncIcpToFirestore,
   syncLeadToFirestore,
   syncNoteToFirestore,
   syncRadarRunToFirestore,
+  syncSettingsToFirestore,
 } from "./firestore-sync";
+
+export const DEFAULT_OWNER_ID = "workspace-owner";
 
 function resolveDataDir(): string {
   const preferred =
@@ -47,6 +50,13 @@ function todayDateStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function ensureColumn(db: Database.Database, table: string, column: string, def: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+  }
+}
+
 export function getDb(): Database.Database {
   if (dbInstance) return dbInstance;
 
@@ -60,6 +70,7 @@ export function getDb(): Database.Database {
   db.exec(`
     CREATE TABLE IF NOT EXISTS leads (
       id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL DEFAULT 'workspace-owner',
       name TEXT NOT NULL,
       company TEXT NOT NULL,
       role TEXT DEFAULT '',
@@ -88,6 +99,7 @@ export function getDb(): Database.Database {
 
     CREATE TABLE IF NOT EXISTS lead_notes (
       id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL DEFAULT 'workspace-owner',
       lead_id TEXT NOT NULL,
       content TEXT NOT NULL,
       author TEXT NOT NULL DEFAULT 'Anda',
@@ -95,8 +107,8 @@ export function getDb(): Database.Database {
       FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
     );
 
-    CREATE TABLE IF NOT EXISTS icp_profile (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+    CREATE TABLE IF NOT EXISTS user_icp_profiles (
+      owner_id TEXT PRIMARY KEY,
       business_name TEXT NOT NULL,
       website_url TEXT DEFAULT '',
       service_offer TEXT NOT NULL,
@@ -108,8 +120,8 @@ export function getDb(): Database.Database {
       updated_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS app_settings (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+    CREATE TABLE IF NOT EXISTS user_app_settings (
+      owner_id TEXT PRIMARY KEY,
       gemini_api_key TEXT DEFAULT '',
       serper_api_key TEXT DEFAULT '',
       apify_token TEXT DEFAULT '',
@@ -120,11 +132,13 @@ export function getDb(): Database.Database {
       serper_used INTEGER NOT NULL DEFAULT 0,
       serper_limit INTEGER NOT NULL DEFAULT 2500,
       sent_today INTEGER NOT NULL DEFAULT 0,
-      sent_today_date TEXT NOT NULL
+      sent_today_date TEXT NOT NULL,
+      auto_telegram_digest INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS radar_runs (
       id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL DEFAULT 'workspace-owner',
       prompt TEXT NOT NULL,
       source TEXT NOT NULL,
       total_found INTEGER NOT NULL DEFAULT 0,
@@ -134,23 +148,30 @@ export function getDb(): Database.Database {
     );
   `);
 
-  seedInitialData(db);
+  ensureColumn(db, "leads", "owner_id", "TEXT NOT NULL DEFAULT 'workspace-owner'");
+  ensureColumn(db, "lead_notes", "owner_id", "TEXT NOT NULL DEFAULT 'workspace-owner'");
+  ensureColumn(db, "radar_runs", "owner_id", "TEXT NOT NULL DEFAULT 'workspace-owner'");
+  ensureColumn(db, "user_app_settings", "auto_telegram_digest", "INTEGER NOT NULL DEFAULT 1");
+
   dbInstance = db;
   return db;
 }
 
-function seedInitialData(db: Database.Database) {
+function ensureOwnerBaseRows(db: Database.Database, ownerId: string) {
   const now = new Date().toISOString();
   const today = todayDateStr();
 
-  const existingIcp = db.prepare("SELECT id FROM icp_profile WHERE id = 1").get();
+  const existingIcp = db
+    .prepare("SELECT owner_id FROM user_icp_profiles WHERE owner_id = ?")
+    .get(ownerId);
   if (!existingIcp) {
     db.prepare(`
-      INSERT INTO icp_profile (
-        id, business_name, website_url, service_offer, target_niche,
+      INSERT INTO user_icp_profiles (
+        owner_id, business_name, website_url, service_offer, target_niche,
         target_locations, target_keywords, avoid_keywords, tone, updated_at
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
+      ownerId,
       "Studio AI & Otomasi Bisnis",
       "https://portfolio-christian.vercel.app",
       "Jasa Pembuatan AI Customer Service 24/7 (WhatsApp/IG), Website Konversi Tinggi, & Sistem Otomasi CRM/Klaim",
@@ -163,19 +184,27 @@ function seedInitialData(db: Database.Database) {
     );
   }
 
-  const existingSettings = db.prepare("SELECT id FROM app_settings WHERE id = 1").get();
+  const existingSettings = db
+    .prepare("SELECT owner_id FROM user_app_settings WHERE owner_id = ?")
+    .get(ownerId);
   if (!existingSettings) {
     db.prepare(`
-      INSERT INTO app_settings (
-        id, gemini_api_key, serper_api_key, apify_token, telegram_bot_token,
+      INSERT INTO user_app_settings (
+        owner_id, gemini_api_key, serper_api_key, apify_token, telegram_bot_token,
         telegram_chat_id, gemini_model, daily_safe_limit, serper_used,
-        serper_limit, sent_today, sent_today_date
-      ) VALUES (1, '', '', '', '', '', 'gemini-2.5-flash-lite', 15, 18, 2500, 4, ?)
-    `).run(today);
+        serper_limit, sent_today, sent_today_date, auto_telegram_digest
+      ) VALUES (?, '', '', '', '', '', 'gemini-2.5-flash-lite', 15, 0, 2500, 0, ?, 1)
+    `).run(ownerId, today);
   }
+}
 
-  const leadCount = db.prepare("SELECT COUNT(*) as c FROM leads").get() as { c: number };
-  if (leadCount.c === 0) {
+function seedDemoLeadsForOwner(db: Database.Database, ownerId: string) {
+  const leadCount = db
+    .prepare("SELECT COUNT(*) as c FROM leads WHERE owner_id = ?")
+    .get(ownerId) as { c: number };
+  if (leadCount.c > 0) return;
+  const suffix = ownerId === DEFAULT_OWNER_ID ? "" : `-${ownerId.slice(0, 6)}`;
+  {
     const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
 
     const seedLeads: Omit<Lead, "is_favorite">[] = [
@@ -442,13 +471,13 @@ function seedInitialData(db: Database.Database) {
     ];
 
     const insertLead = db.prepare(`
-      INSERT INTO leads (
-        id, name, company, role, source, city, signal_title, signal_excerpt,
+      INSERT OR IGNORE INTO leads (
+        id, owner_id, name, company, role, source, city, signal_title, signal_excerpt,
         signal_url, website_url, detected_problem, whatsapp, email, social_handle,
         fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
         is_favorite, not_fit_reason, created_at, contacted_at, updated_at
       ) VALUES (
-        @id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
+        @id, @owner_id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
         @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
         @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
         @is_favorite, @not_fit_reason, @created_at, @contacted_at, @updated_at
@@ -459,6 +488,8 @@ function seedInitialData(db: Database.Database) {
       for (const l of seedLeads) {
         insertLead.run({
           ...l,
+          id: `${l.id}${suffix}`,
+          owner_id: ownerId,
           is_favorite: l.fit_score >= 94 ? 1 : 0,
         });
       }
@@ -467,16 +498,18 @@ function seedInitialData(db: Database.Database) {
 
     // Seed initial notes
     db.prepare(`
-      INSERT INTO lead_notes (id, lead_id, content, author, created_at)
-      VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO lead_notes (id, owner_id, lead_id, content, author, created_at)
+      VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
     `).run(
-      "note-001",
-      "lead-004",
+      `note-001${suffix}`,
+      ownerId,
+      `lead-004${suffix}`,
       "Pak Budi membalas WA dan minta dikirimkan estimasi biaya + demo alur CRM untuk 6 sales properti.",
       "Anda",
       hoursAgo(4),
-      "note-002",
-      "lead-005",
+      `note-002${suffix}`,
+      ownerId,
+      `lead-005${suffix}`,
       "Jadwal demo Zoom dikonfirmasi hari Kamis jam 14:00 WIB dengan Mas Dimas.",
       "Anda",
       hoursAgo(6)
@@ -484,17 +517,19 @@ function seedInitialData(db: Database.Database) {
 
     // Seed initial radar run log
     db.prepare(`
-      INSERT INTO radar_runs (id, prompt, source, total_found, total_qualified, mode, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO radar_runs (id, owner_id, prompt, source, total_found, total_qualified, mode, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      "run-001",
+      `run-001${suffix}`,
+      ownerId,
       "Klinik kecantikan & dental di Jakarta Selatan dengan ulasan respon WA lambat",
       "Google Maps",
       14,
       6,
       "simulasi",
       hoursAgo(2),
-      "run-002",
+      `run-002${suffix}`,
+      ownerId,
       "Pemilik bisnis cari jasa website & AI CS di Threads & X",
       "Threads",
       12,
@@ -506,20 +541,160 @@ function seedInitialData(db: Database.Database) {
 }
 
 function rowToLead(row: Record<string, unknown>): Lead {
+  const { owner_id: _ownerId, ...rest } = row;
+  void _ownerId;
   return {
-    ...(row as unknown as Lead),
+    ...(rest as unknown as Lead),
     is_favorite: Boolean(row.is_favorite),
   };
 }
 
-export function listLeads(filters?: {
-  tab?: string;
-  source?: string;
-  search?: string;
-}): Lead[] {
+const hydratedOwners = new Map<string, Promise<void>>();
+
+export async function hydrateUserFromFirestore(
+  ownerId: string,
+  ownerEmail = ""
+): Promise<void> {
   const db = getDb();
-  const conditions: string[] = [];
-  const params: Record<string, unknown> = {};
+  ensureOwnerBaseRows(db, ownerId);
+
+  const existing = hydratedOwners.get(ownerId);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const remote = await fetchUserWorkspaceFromFirestore(ownerId, ownerEmail);
+
+      if (remote.icp) {
+        db.prepare(`
+          UPDATE user_icp_profiles SET
+            business_name = @business_name,
+            website_url = @website_url,
+            service_offer = @service_offer,
+            target_niche = @target_niche,
+            target_locations = @target_locations,
+            target_keywords = @target_keywords,
+            avoid_keywords = @avoid_keywords,
+            tone = @tone,
+            updated_at = @updated_at
+          WHERE owner_id = @owner_id
+        `).run({ ...remote.icp, owner_id: ownerId });
+      }
+
+      if (remote.settings) {
+        db.prepare(`
+          UPDATE user_app_settings SET
+            gemini_api_key = @gemini_api_key,
+            serper_api_key = @serper_api_key,
+            apify_token = @apify_token,
+            telegram_bot_token = @telegram_bot_token,
+            telegram_chat_id = @telegram_chat_id,
+            gemini_model = @gemini_model,
+            daily_safe_limit = @daily_safe_limit,
+            serper_used = @serper_used,
+            serper_limit = @serper_limit,
+            sent_today = @sent_today,
+            sent_today_date = @sent_today_date,
+            auto_telegram_digest = @auto_telegram_digest
+          WHERE owner_id = @owner_id
+        `).run({
+          owner_id: ownerId,
+          gemini_api_key: remote.settings.gemini_api_key || "",
+          serper_api_key: remote.settings.serper_api_key || "",
+          apify_token: remote.settings.apify_token || "",
+          telegram_bot_token: remote.settings.telegram_bot_token || "",
+          telegram_chat_id: remote.settings.telegram_chat_id || "",
+          gemini_model: remote.settings.gemini_model || "gemini-2.5-flash-lite",
+          daily_safe_limit: Number(remote.settings.daily_safe_limit ?? 15) || 15,
+          serper_used: Number(remote.settings.serper_used ?? 0) || 0,
+          serper_limit: Number(remote.settings.serper_limit ?? 2500) || 2500,
+          sent_today: Number(remote.settings.sent_today ?? 0) || 0,
+          sent_today_date: remote.settings.sent_today_date || todayDateStr(),
+          auto_telegram_digest: remote.settings.auto_telegram_digest === false ? 0 : 1,
+        });
+      }
+
+      if (remote.leads.length > 0) {
+        const upsert = db.prepare(`
+          INSERT OR REPLACE INTO leads (
+            id, owner_id, name, company, role, source, city, signal_title, signal_excerpt,
+            signal_url, website_url, detected_problem, whatsapp, email, social_handle,
+            fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
+            is_favorite, not_fit_reason, created_at, contacted_at, updated_at
+          ) VALUES (
+            @id, @owner_id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
+            @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
+            @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
+            @is_favorite, @not_fit_reason, @created_at, @contacted_at, @updated_at
+          )
+        `);
+        const tx = db.transaction((items: Lead[]) => {
+          for (const l of items) {
+            upsert.run({
+              ...l,
+              owner_id: ownerId,
+              is_favorite: l.is_favorite ? 1 : 0,
+            });
+          }
+        });
+        tx(remote.leads);
+      }
+
+      if (remote.notes.length > 0) {
+        const upsertNote = db.prepare(`
+          INSERT OR IGNORE INTO lead_notes (id, owner_id, lead_id, content, author, created_at)
+          VALUES (@id, @owner_id, @lead_id, @content, @author, @created_at)
+        `);
+        const txNotes = db.transaction((items: LeadNote[]) => {
+          for (const n of items) {
+            try {
+              upsertNote.run({ ...n, owner_id: ownerId });
+            } catch {
+              // ignore orphan note if lead deleted
+            }
+          }
+        });
+        txNotes(remote.notes);
+      }
+
+      if (remote.runs.length > 0) {
+        const upsertRun = db.prepare(`
+          INSERT OR IGNORE INTO radar_runs (
+            id, owner_id, prompt, source, total_found, total_qualified, mode, created_at
+          ) VALUES (
+            @id, @owner_id, @prompt, @source, @total_found, @total_qualified, @mode, @created_at
+          )
+        `);
+        const txRuns = db.transaction((items: RadarRun[]) => {
+          for (const r of items) {
+            upsertRun.run({ ...r, owner_id: ownerId });
+          }
+        });
+        txRuns(remote.runs);
+      }
+    } catch {
+      // Never block user login if Firestore hydration is temporarily unavailable
+    } finally {
+      seedDemoLeadsForOwner(db, ownerId);
+    }
+  })();
+
+  hydratedOwners.set(ownerId, task);
+  return task;
+}
+
+export function listLeads(
+  filters?: {
+    tab?: string;
+    source?: string;
+    search?: string;
+  },
+  ownerId = DEFAULT_OWNER_ID
+): Lead[] {
+  const db = getDb();
+  ensureOwnerBaseRows(db, ownerId);
+  const conditions: string[] = ["owner_id = @owner_id"];
+  const params: Record<string, unknown> = { owner_id: ownerId };
 
   if (filters?.source && filters.source !== "ALL") {
     conditions.push("source = @source");
@@ -556,7 +731,7 @@ export function listLeads(filters?: {
       break;
   }
 
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const where = `WHERE ${conditions.join(" AND ")}`;
   const rows = db
     .prepare(`SELECT * FROM leads ${where} ORDER BY fit_score DESC, created_at DESC`)
     .all(params) as Record<string, unknown>[];
@@ -564,39 +739,43 @@ export function listLeads(filters?: {
   return rows.map(rowToLead);
 }
 
-export function getLeadById(id: string): Lead | null {
+export function getLeadById(id: string, ownerId = DEFAULT_OWNER_ID): Lead | null {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM leads WHERE id = ?").get(id) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db
+    .prepare("SELECT * FROM leads WHERE id = ? AND owner_id = ?")
+    .get(id, ownerId) as Record<string, unknown> | undefined;
   return row ? rowToLead(row) : null;
 }
 
 export function createLead(
-  input: Omit<Lead, "id" | "created_at" | "updated_at" | "contacted_at">
+  input: Omit<Lead, "id" | "created_at" | "updated_at" | "contacted_at">,
+  ownerId = DEFAULT_OWNER_ID
 ): Lead {
   const db = getDb();
+  ensureOwnerBaseRows(db, ownerId);
   const now = new Date().toISOString();
   const id = `lead-${crypto.randomBytes(4).toString("hex")}`;
 
-  // Anti-duplication check by company + source
+  // Anti-duplication check by owner + company + source
   const existing = db
-    .prepare("SELECT id FROM leads WHERE LOWER(company) = LOWER(?) AND source = ?")
-    .get(input.company, input.source) as { id: string } | undefined;
+    .prepare(
+      "SELECT id FROM leads WHERE owner_id = ? AND LOWER(company) = LOWER(?) AND source = ?"
+    )
+    .get(ownerId, input.company, input.source) as { id: string } | undefined;
 
   if (existing) {
-    const existingLead = getLeadById(existing.id);
+    const existingLead = getLeadById(existing.id, ownerId);
     if (existingLead) return existingLead;
   }
 
   db.prepare(`
     INSERT INTO leads (
-      id, name, company, role, source, city, signal_title, signal_excerpt,
+      id, owner_id, name, company, role, source, city, signal_title, signal_excerpt,
       signal_url, website_url, detected_problem, whatsapp, email, social_handle,
       fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
       is_favorite, not_fit_reason, created_at, contacted_at, updated_at
     ) VALUES (
-      @id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
+      @id, @owner_id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
       @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
       @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
       @is_favorite, @not_fit_reason, @created_at, NULL, @updated_at
@@ -604,22 +783,24 @@ export function createLead(
   `).run({
     ...input,
     id,
+    owner_id: ownerId,
     is_favorite: input.is_favorite ? 1 : 0,
     created_at: now,
     updated_at: now,
   });
 
-  const saved = getLeadById(id)!;
-  void syncLeadToFirestore(saved).catch(() => {});
+  const saved = getLeadById(id, ownerId)!;
+  void syncLeadToFirestore(saved, ownerId).catch(() => {});
   return saved;
 }
 
 export function updateLead(
   id: string,
-  patch: Partial<Omit<Lead, "id" | "created_at">>
+  patch: Partial<Omit<Lead, "id" | "created_at">>,
+  ownerId = DEFAULT_OWNER_ID
 ): Lead | null {
   const db = getDb();
-  const current = getLeadById(id);
+  const current = getLeadById(id, ownerId);
   if (!current) return null;
 
   const now = new Date().toISOString();
@@ -629,11 +810,12 @@ export function updateLead(
   // Increment safe daily send counter when transitioning to DIKONTAK
   if (patch.status === "DIKONTAK" && current.status !== "DIKONTAK") {
     contactedAt = now;
-    incrementSentToday();
+    incrementSentToday(ownerId);
   }
 
   const fields: Record<string, unknown> = {
     id,
+    owner_id: ownerId,
     name: patch.name ?? current.name,
     company: patch.company ?? current.company,
     role: patch.role ?? current.role,
@@ -684,104 +866,97 @@ export function updateLead(
       not_fit_reason = @not_fit_reason,
       contacted_at = @contacted_at,
       updated_at = @updated_at
-    WHERE id = @id
+    WHERE id = @id AND owner_id = @owner_id
   `).run(fields);
 
-  const updated = getLeadById(id);
-  if (updated) void syncLeadToFirestore(updated).catch(() => {});
+  const updated = getLeadById(id, ownerId);
+  if (updated) void syncLeadToFirestore(updated, ownerId).catch(() => {});
   return updated;
 }
 
-let hydrationPromise: Promise<void> | null = null;
-
-export async function hydrateFromFirestoreOnce(): Promise<void> {
-  if (hydrationPromise) return hydrationPromise;
-  hydrationPromise = (async () => {
-    try {
-      const remoteLeads = await fetchLeadsFromFirestore(150);
-      if (!remoteLeads.length) return;
-      const db = getDb();
-      const upsert = db.prepare(`
-        INSERT OR IGNORE INTO leads (
-          id, name, company, role, source, city, signal_title, signal_excerpt,
-          signal_url, website_url, detected_problem, whatsapp, email, social_handle,
-          fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
-          is_favorite, not_fit_reason, created_at, contacted_at, updated_at
-        ) VALUES (
-          @id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
-          @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
-          @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
-          @is_favorite, @not_fit_reason, @created_at, @contacted_at, @updated_at
-        )
-      `);
-      const tx = db.transaction((items: Lead[]) => {
-        for (const l of items) {
-          upsert.run({
-            ...l,
-            is_favorite: l.is_favorite ? 1 : 0,
-          });
-        }
-      });
-      tx(remoteLeads);
-    } catch {
-      // Never block app startup if Firestore hydration is unavailable
-    }
-  })();
-  return hydrationPromise;
-}
-
-export function deleteLeads(ids: string[]): number {
+export function deleteLeads(ids: string[], ownerId = DEFAULT_OWNER_ID): number {
   if (!ids.length) return 0;
   const db = getDb();
   const placeholders = ids.map(() => "?").join(",");
-  const info = db.prepare(`DELETE FROM leads WHERE id IN (${placeholders})`).run(...ids);
+  const info = db
+    .prepare(`DELETE FROM leads WHERE owner_id = ? AND id IN (${placeholders})`)
+    .run(ownerId, ...ids);
   for (const id of ids) {
     void deleteLeadFromFirestore(id).catch(() => {});
   }
   return info.changes;
 }
 
-export function bulkUpdateLeadStatus(ids: string[], status: LeadStatus): number {
+export function bulkUpdateLeadStatus(
+  ids: string[],
+  status: LeadStatus,
+  ownerId = DEFAULT_OWNER_ID
+): number {
   if (!ids.length) return 0;
   let updated = 0;
   for (const id of ids) {
-    if (updateLead(id, { status })) updated++;
+    if (updateLead(id, { status }, ownerId)) updated++;
   }
   return updated;
 }
 
-export function getNotesForLead(leadId: string): LeadNote[] {
+export function getNotesForLead(leadId: string, ownerId = DEFAULT_OWNER_ID): LeadNote[] {
   const db = getDb();
   return db
-    .prepare("SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC")
-    .all(leadId) as LeadNote[];
+    .prepare(
+      "SELECT id, lead_id, content, author, created_at FROM lead_notes WHERE lead_id = ? AND owner_id = ? ORDER BY created_at DESC"
+    )
+    .all(leadId, ownerId) as LeadNote[];
 }
 
-export function addNoteToLead(leadId: string, content: string, author = "Anda"): LeadNote {
+export function addNoteToLead(
+  leadId: string,
+  content: string,
+  author = "Anda",
+  ownerId = DEFAULT_OWNER_ID
+): LeadNote {
   const db = getDb();
   const id = `note-${crypto.randomBytes(4).toString("hex")}`;
   const created_at = new Date().toISOString();
   db.prepare(
-    "INSERT INTO lead_notes (id, lead_id, content, author, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(id, leadId, content, author, created_at);
+    "INSERT INTO lead_notes (id, owner_id, lead_id, content, author, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(id, ownerId, leadId, content, author, created_at);
   const note = { id, lead_id: leadId, content, author, created_at };
-  void syncNoteToFirestore(note).catch(() => {});
+  void syncNoteToFirestore(note, ownerId).catch(() => {});
   return note;
 }
 
-export function getIcpProfile(): IcpProfile {
+export function getIcpProfile(ownerId = DEFAULT_OWNER_ID): IcpProfile {
   const db = getDb();
-  return db.prepare("SELECT * FROM icp_profile WHERE id = 1").get() as IcpProfile;
+  ensureOwnerBaseRows(db, ownerId);
+  const row = db
+    .prepare("SELECT * FROM user_icp_profiles WHERE owner_id = ?")
+    .get(ownerId) as Omit<IcpProfile, "id"> & { owner_id: string };
+  return {
+    id: 1,
+    business_name: row.business_name,
+    website_url: row.website_url,
+    service_offer: row.service_offer,
+    target_niche: row.target_niche,
+    target_locations: row.target_locations,
+    target_keywords: row.target_keywords,
+    avoid_keywords: row.avoid_keywords,
+    tone: row.tone,
+    updated_at: row.updated_at,
+  };
 }
 
-export function updateIcpProfile(patch: Partial<Omit<IcpProfile, "id">>): IcpProfile {
+export function updateIcpProfile(
+  patch: Partial<Omit<IcpProfile, "id">>,
+  ownerId = DEFAULT_OWNER_ID
+): IcpProfile {
   const db = getDb();
-  const current = getIcpProfile();
+  const current = getIcpProfile(ownerId);
   const now = new Date().toISOString();
   const next = { ...current, ...patch, updated_at: now };
 
   db.prepare(`
-    UPDATE icp_profile SET
+    UPDATE user_icp_profiles SET
       business_name = @business_name,
       website_url = @website_url,
       service_offer = @service_offer,
@@ -791,39 +966,51 @@ export function updateIcpProfile(patch: Partial<Omit<IcpProfile, "id">>): IcpPro
       avoid_keywords = @avoid_keywords,
       tone = @tone,
       updated_at = @updated_at
-    WHERE id = 1
-  `).run(next);
+    WHERE owner_id = @owner_id
+  `).run({ ...next, owner_id: ownerId });
 
-  const saved = getIcpProfile();
-  void syncIcpToFirestore(saved).catch(() => {});
+  const saved = getIcpProfile(ownerId);
+  void syncIcpToFirestore(saved, ownerId).catch(() => {});
   return saved;
 }
 
-export function getSettingsRaw(): AppSettings {
+export function getSettingsRaw(ownerId = DEFAULT_OWNER_ID): AppSettings {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM app_settings WHERE id = 1").get() as AppSettings;
+  ensureOwnerBaseRows(db, ownerId);
+  const row = db
+    .prepare("SELECT * FROM user_app_settings WHERE owner_id = ?")
+    .get(ownerId) as Record<string, unknown>;
   const today = todayDateStr();
 
-  if (row.sent_today_date !== today) {
-    db.prepare("UPDATE app_settings SET sent_today = 0, sent_today_date = ? WHERE id = 1").run(
-      today
-    );
-    row.sent_today = 0;
-    row.sent_today_date = today;
+  let sentToday = Number(row.sent_today ?? 0);
+  let sentTodayDate = String(row.sent_today_date || today);
+  if (sentTodayDate !== today) {
+    db.prepare(
+      "UPDATE user_app_settings SET sent_today = 0, sent_today_date = ? WHERE owner_id = ?"
+    ).run(today, ownerId);
+    sentToday = 0;
+    sentTodayDate = today;
   }
 
   return {
-    ...row,
-    gemini_api_key: row.gemini_api_key || process.env.GEMINI_API_KEY || "",
-    serper_api_key: row.serper_api_key || process.env.SERPER_API_KEY || "",
-    apify_token: row.apify_token || process.env.APIFY_TOKEN || "",
-    telegram_bot_token: row.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN || "",
-    telegram_chat_id: row.telegram_chat_id || process.env.TELEGRAM_CHAT_ID || "",
+    id: 1,
+    gemini_api_key: String(row.gemini_api_key || "") || process.env.GEMINI_API_KEY || "",
+    serper_api_key: String(row.serper_api_key || "") || process.env.SERPER_API_KEY || "",
+    apify_token: String(row.apify_token || "") || process.env.APIFY_TOKEN || "",
+    telegram_bot_token: String(row.telegram_bot_token || "") || process.env.TELEGRAM_BOT_TOKEN || "",
+    telegram_chat_id: String(row.telegram_chat_id || "") || process.env.TELEGRAM_CHAT_ID || "",
+    gemini_model: String(row.gemini_model || "gemini-2.5-flash-lite"),
+    daily_safe_limit: Number(row.daily_safe_limit ?? 15) || 15,
+    serper_used: Number(row.serper_used ?? 0) || 0,
+    serper_limit: Number(row.serper_limit ?? 2500) || 2500,
+    sent_today: sentToday,
+    sent_today_date: sentTodayDate,
+    auto_telegram_digest: Boolean(row.auto_telegram_digest ?? 1),
   };
 }
 
-export function getSettingsSafe(): AppSettings {
-  const raw = getSettingsRaw();
+export function getSettingsSafe(ownerId = DEFAULT_OWNER_ID): AppSettings {
+  const raw = getSettingsRaw(ownerId);
   const fb = getFirebaseConfig();
   const mask = (v: string) =>
     v.length > 8 ? `${v.slice(0, 4)}••••••••${v.slice(-4)}` : v ? "••••••••" : "";
@@ -843,28 +1030,21 @@ export function getSettingsSafe(): AppSettings {
   };
 }
 
-export function updateSettings(patch: Partial<AppSettings>): AppSettings {
+export function updateSettings(
+  patch: Partial<AppSettings>,
+  ownerId = DEFAULT_OWNER_ID
+): AppSettings {
   const db = getDb();
-  const current = db.prepare("SELECT * FROM app_settings WHERE id = 1").get() as AppSettings;
+  const current = getSettingsRaw(ownerId);
 
-  // Only overwrite secrets if a non-masked value was explicitly provided
   const resolveSecret = (incoming: string | undefined, existing: string) => {
     if (incoming === undefined) return existing;
     if (incoming.includes("••••")) return existing;
     return incoming.trim();
   };
 
-  db.prepare(`
-    UPDATE app_settings SET
-      gemini_api_key = @gemini_api_key,
-      serper_api_key = @serper_api_key,
-      apify_token = @apify_token,
-      telegram_bot_token = @telegram_bot_token,
-      telegram_chat_id = @telegram_chat_id,
-      gemini_model = @gemini_model,
-      daily_safe_limit = @daily_safe_limit
-    WHERE id = 1
-  `).run({
+  const nextRaw: AppSettings = {
+    ...current,
     gemini_api_key: resolveSecret(patch.gemini_api_key, current.gemini_api_key),
     serper_api_key: resolveSecret(patch.serper_api_key, current.serper_api_key),
     apify_token: resolveSecret(patch.apify_token, current.apify_token),
@@ -875,61 +1055,101 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
         : current.telegram_chat_id,
     gemini_model: patch.gemini_model || current.gemini_model,
     daily_safe_limit: Number(patch.daily_safe_limit ?? current.daily_safe_limit) || 15,
+    auto_telegram_digest:
+      patch.auto_telegram_digest !== undefined
+        ? Boolean(patch.auto_telegram_digest)
+        : current.auto_telegram_digest,
+  };
+
+  db.prepare(`
+    UPDATE user_app_settings SET
+      gemini_api_key = @gemini_api_key,
+      serper_api_key = @serper_api_key,
+      apify_token = @apify_token,
+      telegram_bot_token = @telegram_bot_token,
+      telegram_chat_id = @telegram_chat_id,
+      gemini_model = @gemini_model,
+      daily_safe_limit = @daily_safe_limit,
+      auto_telegram_digest = @auto_telegram_digest
+    WHERE owner_id = @owner_id
+  `).run({
+    owner_id: ownerId,
+    gemini_api_key: nextRaw.gemini_api_key,
+    serper_api_key: nextRaw.serper_api_key,
+    apify_token: nextRaw.apify_token,
+    telegram_bot_token: nextRaw.telegram_bot_token,
+    telegram_chat_id: nextRaw.telegram_chat_id,
+    gemini_model: nextRaw.gemini_model,
+    daily_safe_limit: nextRaw.daily_safe_limit,
+    auto_telegram_digest: nextRaw.auto_telegram_digest ? 1 : 0,
   });
 
-  return getSettingsSafe();
+  void syncSettingsToFirestore(nextRaw, ownerId).catch(() => {});
+  return getSettingsSafe(ownerId);
 }
 
-export function incrementSerperUsed(count = 1) {
+export function incrementSerperUsed(count = 1, ownerId = DEFAULT_OWNER_ID) {
   const db = getDb();
-  db.prepare("UPDATE app_settings SET serper_used = serper_used + ? WHERE id = 1").run(count);
+  ensureOwnerBaseRows(db, ownerId);
+  db.prepare(
+    "UPDATE user_app_settings SET serper_used = serper_used + ? WHERE owner_id = ?"
+  ).run(count, ownerId);
+  const raw = getSettingsRaw(ownerId);
+  void syncSettingsToFirestore(raw, ownerId).catch(() => {});
 }
 
-export function incrementSentToday() {
+export function incrementSentToday(ownerId = DEFAULT_OWNER_ID) {
   const db = getDb();
+  ensureOwnerBaseRows(db, ownerId);
   const today = todayDateStr();
   db.prepare(`
-    UPDATE app_settings
+    UPDATE user_app_settings
     SET sent_today = CASE WHEN sent_today_date = ? THEN sent_today + 1 ELSE 1 END,
         sent_today_date = ?
-    WHERE id = 1
-  `).run(today, today);
+    WHERE owner_id = ?
+  `).run(today, today, ownerId);
+  const raw = getSettingsRaw(ownerId);
+  void syncSettingsToFirestore(raw, ownerId).catch(() => {});
 }
 
-export function recordRadarRun(run: Omit<RadarRun, "id" | "created_at">): RadarRun {
+export function recordRadarRun(
+  run: Omit<RadarRun, "id" | "created_at">,
+  ownerId = DEFAULT_OWNER_ID
+): RadarRun {
   const db = getDb();
   const id = `run-${crypto.randomBytes(4).toString("hex")}`;
   const created_at = new Date().toISOString();
   db.prepare(`
-    INSERT INTO radar_runs (id, prompt, source, total_found, total_qualified, mode, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(id, run.prompt, run.source, run.total_found, run.total_qualified, run.mode, created_at);
+    INSERT INTO radar_runs (id, owner_id, prompt, source, total_found, total_qualified, mode, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, ownerId, run.prompt, run.source, run.total_found, run.total_qualified, run.mode, created_at);
   const saved = { id, ...run, created_at };
-  void syncRadarRunToFirestore(saved).catch(() => {});
+  void syncRadarRunToFirestore(saved, ownerId).catch(() => {});
   return saved;
 }
 
-export function listRadarRuns(limit = 8): RadarRun[] {
+export function listRadarRuns(limit = 8, ownerId = DEFAULT_OWNER_ID): RadarRun[] {
   const db = getDb();
   return db
-    .prepare("SELECT * FROM radar_runs ORDER BY created_at DESC LIMIT ?")
-    .all(limit) as RadarRun[];
+    .prepare(
+      "SELECT id, prompt, source, total_found, total_qualified, mode, created_at FROM radar_runs WHERE owner_id = ? ORDER BY created_at DESC LIMIT ?"
+    )
+    .all(ownerId, limit) as RadarRun[];
 }
 
-export function getNotFitFeedback(limit = 5): string[] {
+export function getNotFitFeedback(limit = 5, ownerId = DEFAULT_OWNER_ID): string[] {
   const db = getDb();
   const rows = db
     .prepare(
-      "SELECT company, not_fit_reason FROM leads WHERE status = 'SKIP' AND not_fit_reason != '' ORDER BY updated_at DESC LIMIT ?"
+      "SELECT company, not_fit_reason FROM leads WHERE owner_id = ? AND status = 'SKIP' AND not_fit_reason != '' ORDER BY updated_at DESC LIMIT ?"
     )
-    .all(limit) as { company: string; not_fit_reason: string }[];
+    .all(ownerId, limit) as { company: string; not_fit_reason: string }[];
   return rows.map((r) => `${r.company}: ${r.not_fit_reason}`);
 }
 
-export function getDashboardStats(): DashboardStats {
-  const db = getDb();
-  const leads = listLeads();
-  const settings = getSettingsRaw();
+export function getDashboardStats(ownerId = DEFAULT_OWNER_ID): DashboardStats {
+  const leads = listLeads(undefined, ownerId);
+  const settings = getSettingsRaw(ownerId);
   const activeLeads = leads.filter((l) => l.status !== "SKIP");
 
   const oneDayAgo = Date.now() - 24 * 3600 * 1000;
@@ -996,9 +1216,6 @@ export function getDashboardStats(): DashboardStats {
           : baselineQual,
     };
   });
-
-  // Ensure DB was queried (silences unused lint if any)
-  void db;
 
   return {
     totalLeads: activeLeads.length,

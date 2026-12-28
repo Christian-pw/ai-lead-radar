@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import type { Lead, LeadNote, LeadStatus, MessageTone } from "@/lib/types";
+import { authFetch } from "@/lib/firebase-client";
 import { ArcGauge, SourceBadge, StatusBadge } from "./VisualWidgets";
 import {
   Check,
@@ -69,7 +70,7 @@ export function LeadDetailDrawer({
         dialog.showModal();
       }
 
-      fetch(`/api/leads/${lead.id}`)
+      authFetch(`/api/leads/${lead.id}`)
         .then((r) => r.json())
         .then((data) => {
           if (Array.isArray(data.notes)) setNotes(data.notes);
@@ -130,7 +131,7 @@ export function LeadDetailDrawer({
 
   async function patchLead(patch: Partial<Lead>, successMsg?: string) {
     if (!lead) return;
-    const res = await fetch(`/api/leads/${lead.id}`, {
+    const res = await authFetch(`/api/leads/${lead.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
@@ -158,7 +159,7 @@ export function LeadDetailDrawer({
     setTone(nextTone);
     setRegenerating(true);
     try {
-      const res = await fetch(`/api/leads/${lead.id}/regenerate`, {
+      const res = await authFetch(`/api/leads/${lead.id}/regenerate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tone: nextTone }),
@@ -240,7 +241,7 @@ export function LeadDetailDrawer({
   async function handleAddNote(e: React.FormEvent) {
     e.preventDefault();
     if (!lead || !noteText.trim()) return;
-    const res = await fetch(`/api/leads/${lead.id}/notes`, {
+    const res = await authFetch(`/api/leads/${lead.id}/notes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: noteText.trim() }),

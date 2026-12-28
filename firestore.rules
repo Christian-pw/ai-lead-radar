@@ -67,6 +67,24 @@ rules_version = '2';
 //   - mode: string (required, enum: 'simulasi' | 'live', <= 20) - Execution mode
 //   - created_at: string (required, ISO 8601, <= 64) - Execution timestamp
 //
+// Collection: /userSettings/{userId}
+// Document ID: {userId} matching request.auth.uid
+// Fields:
+//   - ownerId: string (required, immutable, == userId, 1..128) - UID of settings owner
+//   - gemini_api_key: string (optional, <= 256) - Private Gemini API key
+//   - serper_api_key: string (optional, <= 256) - Private Serper API key
+//   - apify_token: string (optional, <= 256) - Private Apify API token
+//   - telegram_bot_token: string (optional, <= 256) - Private Telegram bot token
+//   - telegram_chat_id: string (optional, <= 64) - Telegram chat ID
+//   - gemini_model: string (required, 1..64, [a-zA-Z0-9._-]+) - Selected Gemini model ID
+//   - daily_safe_limit: int (required, 1..100) - Daily anti-ban outreach limit
+//   - serper_used: int (required, 0..10000000) - Serper searches used
+//   - serper_limit: int (required, 1..1000000) - Serper monthly/total quota limit
+//   - sent_today: int (required, 0..10000) - Outreach messages sent today
+//   - sent_today_date: string (required, YYYY-MM-DD, length 10 <= 16) - Tracking date for sent_today
+//   - auto_telegram_digest: bool (required) - Whether to auto-send Telegram digest
+//   - updated_at: string (required, ISO 8601, <= 64) - Last update timestamp
+//
 // ===============================================================
 // Access Matrix
 // ===============================================================
@@ -96,6 +114,12 @@ rules_version = '2';
 //   - create: Authenticated owner (request.resource.data.ownerId == request.auth.uid) + isValidRadarRun
 //   - update: Denied (immutable audit log)
 //   - delete: Owner only (resource.data.ownerId == request.auth.uid)
+//
+// /userSettings/{userId}
+//   - read: Owner only (request.auth.uid == userId; contains private API keys & tokens)
+//   - create: Owner only (request.auth.uid == userId && request.resource.data.ownerId == userId) + isValidUserSettings
+//   - update: Owner only (request.auth.uid == userId && resource.data.ownerId == userId); ownerId immutable + isValidUserSettings
+//   - delete: Owner only (request.auth.uid == userId && resource.data.ownerId == userId)
 //
 // All other paths: Default deny (read, write: false)
 // ===============================================================
@@ -206,6 +230,19 @@ service cloud.firestore {
       return val is string &&
         val.size() <= 20 &&
         val in ['simulasi', 'live'];
+    }
+
+    function isValidDateOnlyString(val) {
+      return val is string &&
+        val.size() == 10 &&
+        val.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+    }
+
+    function isValidGeminiModel(val) {
+      return val is string &&
+        val.size() > 0 &&
+        val.size() <= 64 &&
+        val.matches("^[a-zA-Z0-9._-]+$");
     }
 
     // ===============================================================
@@ -368,6 +405,58 @@ service cloud.firestore {
         isValidIsoDateString(data.created_at);
     }
 
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'gemini_model',
+          'daily_safe_limit',
+          'serper_used',
+          'serper_limit',
+          'sent_today',
+          'sent_today_date',
+          'auto_telegram_digest',
+          'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'gemini_api_key',
+          'serper_api_key',
+          'apify_token',
+          'telegram_bot_token',
+          'telegram_chat_id',
+          'gemini_model',
+          'daily_safe_limit',
+          'serper_used',
+          'serper_limit',
+          'sent_today',
+          'sent_today_date',
+          'auto_telegram_digest',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.ownerId, 128) &&
+        isValidGeminiModel(data.gemini_model) &&
+        data.daily_safe_limit is int &&
+        data.daily_safe_limit >= 1 &&
+        data.daily_safe_limit <= 100 &&
+        data.serper_used is int &&
+        data.serper_used >= 0 &&
+        data.serper_used <= 10000000 &&
+        data.serper_limit is int &&
+        data.serper_limit >= 1 &&
+        data.serper_limit <= 1000000 &&
+        data.sent_today is int &&
+        data.sent_today >= 0 &&
+        data.sent_today <= 10000 &&
+        isValidDateOnlyString(data.sent_today_date) &&
+        data.auto_telegram_digest is bool &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalString(data, 'gemini_api_key', 256) &&
+        isOptionalString(data, 'serper_api_key', 256) &&
+        isOptionalString(data, 'apify_token', 256) &&
+        isOptionalString(data, 'telegram_bot_token', 256) &&
+        isOptionalString(data, 'telegram_chat_id', 64);
+    }
+
     // ===============================================================
     // Collection Match Rules
     // ===============================================================
@@ -428,6 +517,21 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isDocOwner();
+    }
+
+    match /userSettings/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidUserSettings(request.resource.data) &&
+        request.resource.data.ownerId == userId;
+
+      allow update: if isOwner(userId) &&
+        resource.data.ownerId == userId &&
+        areImmutableFieldsUnchanged(['ownerId']) &&
+        isValidUserSettings(request.resource.data);
+
+      allow delete: if isOwner(userId) && resource.data.ownerId == userId;
     }
 
     // Explicit default deny for all unmatched collections and subcollections

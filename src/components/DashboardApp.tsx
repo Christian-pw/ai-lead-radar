@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { onAuthStateChanged, type User } from "firebase/auth";
 import type {
   AppSettings,
   DashboardStats,
@@ -9,6 +10,13 @@ import type {
   LeadStatus,
   RadarRun,
 } from "@/lib/types";
+import {
+  auth,
+  authFetch,
+  getStandaloneBrowserUrl,
+  signInWithGoogle,
+  signOutGoogle,
+} from "@/lib/firebase-client";
 import {
   ScoreTicks,
   SourceBadge,
@@ -24,8 +32,13 @@ import {
   SettingsView,
 } from "./ViewsSecondary";
 import {
+  CheckCircle2,
   Download,
+  ExternalLink,
+  FileSpreadsheet,
   LayoutDashboard,
+  Lock,
+  LogOut,
   Menu,
   MessageSquare,
   Plus,
@@ -33,6 +46,7 @@ import {
   Search,
   Send,
   Settings,
+  ShieldCheck,
   Sparkles,
   Star,
   Target,
@@ -71,34 +85,70 @@ const SOURCES: (LeadSource | "Semua")[] = [
   "E-Commerce",
 ];
 
-export function DashboardApp({
-  initialLeads,
-  initialStats,
-  initialRuns,
-  initialSettings,
-}: {
-  initialLeads: Lead[];
-  initialStats: DashboardStats;
-  initialRuns: RadarRun[];
-  initialSettings: AppSettings;
-}) {
+const EMPTY_STATS: DashboardStats = {
+  totalLeads: 0,
+  newToday: 0,
+  qualifiedCount: 0,
+  avgScore: 0,
+  readyToSend: 0,
+  contactedCount: 0,
+  repliedCount: 0,
+  replyRate: 0,
+  sentToday: 0,
+  dailySafeLimit: 15,
+  sourceBreakdown: [],
+  dailyTrend: [],
+};
+
+const EMPTY_SETTINGS: AppSettings = {
+  id: 1,
+  gemini_api_key: "",
+  serper_api_key: "",
+  apify_token: "",
+  telegram_bot_token: "",
+  telegram_chat_id: "",
+  gemini_model: "gemini-2.5-flash-lite",
+  daily_safe_limit: 15,
+  serper_used: 0,
+  serper_limit: 2500,
+  sent_today: 0,
+  sent_today_date: new Date().toISOString().slice(0, 10),
+  auto_telegram_digest: true,
+  has_gemini_key: false,
+  has_serper_key: false,
+  has_apify_token: false,
+  has_telegram: false,
+  has_firestore: true,
+  firestore_database_id: "radarlead-db",
+};
+
+export function DashboardApp() {
+  // Firebase Auth state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [needsStandaloneLink, setNeedsStandaloneLink] = useState(false);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+
   const [activePage, setActivePage] = useState<NavPage>("leads");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [leads, setLeads] = useState<Lead[]>(initialLeads);
-  const [stats, setStats] = useState<DashboardStats>(initialStats);
-  const [runs, setRuns] = useState<RadarRun[]>(initialRuns);
-  const [settings, setSettings] = useState<AppSettings>(initialSettings);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS);
+  const [runs, setRuns] = useState<RadarRun[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(EMPTY_SETTINGS);
 
   // Filters on Prospek page
   const [activeTab, setActiveTab] = useState<string>("semua");
   const [sourceFilter, setSourceFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // AI Command Bar state
+  // AI Command Bar & Telegram state
   const [radarPrompt, setRadarPrompt] = useState("");
   const [radarSource, setRadarSource] = useState<LeadSource | "Semua">("Semua");
   const [runningRadar, setRunningRadar] = useState(false);
+  const [sendingTelegram, setSendingTelegram] = useState(false);
 
   // Selection, Drawer, Modal, Toast
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -112,24 +162,79 @@ export function DashboardApp({
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
+    const timer = setTimeout(() => setToast(null), 4200);
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // Detect embedded iframe on mount
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.self !== window.top) {
+      setNeedsStandaloneLink(true);
+    }
+  }, []);
+
   const refreshData = useCallback(async () => {
-    const res = await fetch("/api/leads");
+    if (!auth.currentUser) return;
+    const [res, sRes] = await Promise.all([
+      authFetch("/api/leads"),
+      authFetch("/api/settings"),
+    ]);
     if (res.ok) {
       const data = await res.json();
       setLeads(data.leads || []);
       if (data.stats) setStats(data.stats);
       if (data.runs) setRuns(data.runs);
     }
-    const sRes = await fetch("/api/settings");
     if (sRes.ok) {
       const sData = await sRes.json();
       if (sData.settings) setSettings(sData.settings);
     }
   }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        setAuthError(null);
+        setLoadingWorkspace(true);
+        try {
+          await refreshData();
+        } finally {
+          setLoadingWorkspace(false);
+        }
+      } else {
+        setLeads([]);
+        setStats(EMPTY_STATS);
+        setRuns([]);
+        setSettings(EMPTY_SETTINGS);
+        setSelectedIds([]);
+        setSelectedLead(null);
+      }
+    });
+    return () => unsub();
+  }, [refreshData]);
+
+  async function handleGoogleLogin() {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      const res = await signInWithGoogle();
+      if (res.errorMessage) {
+        setAuthError(res.errorMessage);
+      }
+      if (res.needsStandaloneTab) {
+        setNeedsStandaloneLink(true);
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function handleLogout() {
+    await signOutGoogle();
+    showToast("Anda berhasil keluar dari RadarLead AI.");
+  }
 
   const filteredLeads = useMemo(() => {
     return leads.filter((l) => {
@@ -165,7 +270,7 @@ export function DashboardApp({
       "Klinik kecantikan di Jakarta Selatan belum punya website dan admin WA lambat";
     setRunningRadar(true);
     try {
-      const res = await fetch("/api/radar/run", {
+      const res = await authFetch("/api/radar/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: promptToRun, source: radarSource }),
@@ -195,7 +300,7 @@ export function DashboardApp({
     }
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(lead.draft_wa)}`;
     window.open(url, "_blank", "noopener,noreferrer");
-    const res = await fetch(`/api/leads/${lead.id}`, {
+    const res = await authFetch(`/api/leads/${lead.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "DIKONTAK" }),
@@ -222,7 +327,7 @@ export function DashboardApp({
 
   async function handleBulkStatus(status: LeadStatus) {
     if (!selectedIds.length) return;
-    const res = await fetch("/api/leads", {
+    const res = await authFetch("/api/leads", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids: selectedIds, status }),
@@ -236,7 +341,7 @@ export function DashboardApp({
 
   async function handleBulkDelete() {
     if (!selectedIds.length) return;
-    const res = await fetch("/api/leads", {
+    const res = await authFetch("/api/leads", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids: selectedIds }),
@@ -248,11 +353,80 @@ export function DashboardApp({
     }
   }
 
-  function handleExportCsv() {
-    const target = selectedIds.length
+  function getExportTarget(): Lead[] {
+    return selectedIds.length
       ? leads.filter((l) => selectedIds.includes(l.id))
       : filteredLeads;
+  }
 
+  function handleExportCsv() {
+    const target = getExportTarget();
+    const headers = [
+      "Bisnis",
+      "Kontak",
+      "Jabatan",
+      "Sumber",
+      "Kota",
+      "Skor AI",
+      "Status",
+      "Masalah Terdeteksi",
+      "WhatsApp",
+      "Link Kirim WA",
+      "Email",
+      "Website",
+      "URL Sinyal",
+      "Draf WhatsApp",
+    ];
+    const escape = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = [
+      headers.map(escape).join(","),
+      ...target.map((l) => {
+        const waLink = l.whatsapp
+          ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
+          : "";
+        return [
+          l.company,
+          l.name,
+          l.role,
+          l.source,
+          l.city,
+          `${l.fit_score}%`,
+          l.status,
+          l.detected_problem,
+          l.whatsapp ? `+${l.whatsapp}` : "",
+          waLink,
+          l.email,
+          l.website_url,
+          l.signal_url,
+          l.draft_wa,
+        ]
+          .map(escape)
+          .join(",");
+      }),
+    ];
+
+    const blob = new Blob([`\uFEFF${rows.join("\n")}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `radarlead-prospek-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`${target.length} prospek berhasil diekspor ke CSV (siap dibuka di Excel & Google Sheets).`);
+  }
+
+  async function handleCopyForSheets() {
+    const target = getExportTarget();
+    if (!target.length) {
+      showToast("Tidak ada prospek untuk disalin.");
+      return;
+    }
+    const cleanTsv = (v: string | number) =>
+      String(v ?? "")
+        .replace(/\t/g, " ")
+        .replace(/\r?\n/g, " ");
     const headers = [
       "Bisnis",
       "Kontak",
@@ -263,13 +437,16 @@ export function DashboardApp({
       "Masalah Terdeteksi",
       "WhatsApp",
       "Email",
+      "Link WA",
       "Draf WhatsApp",
     ];
-    const escape = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [
-      headers.join(","),
-      ...target.map((l) =>
-        [
+      headers.join("\t"),
+      ...target.map((l) => {
+        const waLink = l.whatsapp
+          ? `https://wa.me/${l.whatsapp}?text=${encodeURIComponent(l.draft_wa)}`
+          : "";
+        return [
           l.company,
           l.name,
           l.source,
@@ -277,23 +454,141 @@ export function DashboardApp({
           `${l.fit_score}%`,
           l.status,
           l.detected_problem,
-          l.whatsapp,
+          l.whatsapp ? `+${l.whatsapp}` : "",
           l.email,
+          waLink,
           l.draft_wa,
         ]
-          .map(escape)
-          .join(",")
-      ),
+          .map(cleanTsv)
+          .join("\t");
+      }),
     ];
+    try {
+      await navigator.clipboard.writeText(rows.join("\n"));
+      showToast(
+        `${target.length} baris disalin — langsung tempel (Ctrl+V) di Google Sheets!`
+      );
+    } catch {
+      showToast("Gagal menyalin ke clipboard. Gunakan tombol Ekspor CSV.");
+    }
+  }
 
-    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `radarlead-prospek-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(`${target.length} prospek berhasil diekspor ke CSV.`);
+  async function handleSendTelegramNow() {
+    setSendingTelegram(true);
+    try {
+      const res = await authFetch("/api/telegram/test", { method: "POST" });
+      const data = await res.json();
+      showToast(data.message || "Ringkasan Telegram selesai diproses.");
+    } catch {
+      showToast("Gagal terhubung ke Telegram.");
+    } finally {
+      setSendingTelegram(false);
+    }
+  }
+
+  // Auth loading state
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F9] px-4">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#18181B] text-white shadow-sm">
+            <Radar className="h-5 w-5 animate-spin text-[#F97316]" />
+          </div>
+          <p className="text-sm font-medium text-[#4B5563]">Memeriksa sesi RadarLead AI...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Google Sign-In Gate (Protects personal leads & API keys per Google account)
+  if (!user) {
+    const standaloneUrl = getStandaloneBrowserUrl();
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F9] px-4 py-10 text-[#111827]">
+        <div className="w-full max-w-md rounded-3xl border border-[#EAECEF] bg-white p-7 shadow-[0_12px_40px_rgba(17,24,39,0.06)] space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#18181B] text-white">
+              <Radar className="h-5 w-5 text-[#F97316]" />
+            </div>
+            <div>
+              <h1 className="font-heading text-lg font-bold leading-tight text-[#111827]">
+                RadarLead AI
+              </h1>
+              <p className="text-xs text-[#6B7280]">
+                Workspace Pencari Klien Otomatis · Indonesia
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#FFEDD5] bg-[#FFF9F5] px-3 py-1 text-[11px] font-semibold text-[#C2410C]">
+              <Lock className="h-3 w-3" />
+              Akses Terkunci Pribadi (Firebase Auth)
+            </div>
+            <h2 className="font-heading text-xl font-semibold text-[#111827]">
+              Masuk untuk membuka dashboard prospek Anda
+            </h2>
+            <p className="text-xs leading-relaxed text-[#6B7280]">
+              Semua daftar prospek, profil ICP, API key Gemini &amp; Serper, serta notifikasi
+              Telegram tersimpan aman per akun Google di Cloud Firestore.
+            </p>
+          </div>
+
+          <ul className="space-y-2 rounded-2xl border border-[#F1F3F5] bg-[#FAFAFB] p-4 text-xs text-[#374151]">
+            <li className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
+              <span>Radar 6 kanal: Google Maps, Threads, X, LinkedIn, IG &amp; E-Commerce</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
+              <span>AI Scoring + draf pesan value-first Bahasa Indonesia siap klik WA</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[#F97316]" />
+              <span>Persistensi permanen di Cloud Firestore &amp; ekspor CSV / Google Sheets</span>
+            </li>
+          </ul>
+
+          {authError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
+            >
+              {authError}
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={handleGoogleLogin}
+              className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#F97316] px-4 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#EA580C] disabled:opacity-60"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M21.35 11.1h-9.17v2.98h5.27c-.23 1.48-1.74 4.35-5.27 4.35-3.17 0-5.76-2.63-5.76-5.87s2.59-5.87 5.76-5.87c1.81 0 3.02.77 3.71 1.44l2.53-2.44C16.79 4.19 14.69 3.25 12.18 3.25 7.11 3.25 3 7.36 3 12.56s4.11 9.31 9.18 9.31c5.3 0 8.82-3.72 8.82-8.97 0-.6-.06-1.06-.15-1.8z"
+                />
+              </svg>
+              {signingIn ? "Membuka Login Google..." : "Masuk dengan Google"}
+            </button>
+
+            {needsStandaloneLink && (
+              <a
+                href={standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-medium text-[#374151] hover:bg-[#F9FAFB]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Buka di Browser untuk Login
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const navItems: {
@@ -310,6 +605,13 @@ export function DashboardApp({
   ];
 
   const isLiveMode = Boolean(settings.has_serper_key);
+  const displayName = user.displayName || user.email?.split("@")[0] || "Pengguna";
+  const initials = displayName
+    .split(" ")
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
 
   return (
     <div className="flex min-h-screen bg-[#F7F7F9] text-[#111827]">
@@ -338,7 +640,7 @@ export function DashboardApp({
                 RadarLead AI
               </p>
               <p className="mt-0.5 text-[10px] font-medium text-[#9CA3AF]">
-                Versi Gratis Rp0
+                Cloud Run · Firestore
               </p>
             </div>
           </div>
@@ -396,7 +698,7 @@ export function DashboardApp({
           })}
         </nav>
 
-        {/* Bottom Mode & Safe Quota Indicator */}
+        {/* Bottom Mode, Safe Quota & Authenticated Google Account */}
         <div className="border-t border-[#F1F3F5] p-3.5 space-y-3">
           <button
             type="button"
@@ -418,15 +720,26 @@ export function DashboardApp({
             </p>
           </button>
 
-          <div className="flex items-center gap-2.5 px-1.5">
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF4EC] text-xs font-bold text-[#EA580C]">
-              CP
-              <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#16A34A]" />
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FFF4EC] text-xs font-bold text-[#EA580C]">
+                {initials}
+                <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#16A34A]" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-[#111827]">{displayName}</p>
+                <p className="truncate text-[10px] text-[#9CA3AF]">{user.email}</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-[#111827]">Christian</p>
-              <p className="truncate text-[11px] text-[#9CA3AF]">AI Builder Workspace</p>
-            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar akun Google"
+              aria-label="Keluar akun Google"
+              className="rounded-lg p-1.5 text-[#6B7280] transition-colors hover:bg-[#F3F4F6] hover:text-[#DC2626]"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </aside>
@@ -450,6 +763,9 @@ export function DashboardApp({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {loadingWorkspace && (
+              <span className="text-xs text-[#9CA3AF]">Sinkronisasi Firestore...</span>
+            )}
             <span className="hidden rounded-full border border-[#EAECEF] bg-[#FAFAFB] px-3 py-1 text-xs font-medium text-[#4B5563] sm:inline-flex items-center gap-1.5">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
@@ -622,7 +938,7 @@ export function DashboardApp({
                 {/* Search, Filter & Action Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F1F3F5] px-5 py-3.5">
                   <div className="flex flex-1 flex-wrap items-center gap-2.5">
-                    <div className="relative min-w-[220px] flex-1 max-w-sm">
+                    <div className="relative min-w-[200px] flex-1 max-w-sm">
                       <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9CA3AF]" />
                       <input
                         type="search"
@@ -648,14 +964,35 @@ export function DashboardApp({
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyForSheets}
+                      title="Salin data format Google Sheets (tinggal Ctrl+V)"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F9FAFB]"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-[#16A34A]" />
+                      Salin ke Sheets
+                    </button>
+
                     <button
                       type="button"
                       onClick={handleExportCsv}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F9FAFB]"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Ekspor CSV
+                      CSV
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={sendingTelegram}
+                      onClick={handleSendTelegramNow}
+                      title="Kirim 5 prospek panas teratas ke Telegram"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F9FAFB] disabled:opacity-60"
+                    >
+                      <Send className="h-3.5 w-3.5 text-[#0284C7]" />
+                      {sendingTelegram ? "Mengirim..." : "Telegram"}
                     </button>
 
                     <button
@@ -709,7 +1046,9 @@ export function DashboardApp({
                       {filteredLeads.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-12 text-center text-xs text-[#9CA3AF]">
-                            Tidak ada prospek yang cocok dengan filter ini.
+                            {loadingWorkspace
+                              ? "Memuat prospek dari Cloud Firestore..."
+                              : "Tidak ada prospek yang cocok dengan filter ini."}
                           </td>
                         </tr>
                       ) : (

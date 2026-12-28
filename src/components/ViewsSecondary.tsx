@@ -9,6 +9,7 @@ import type {
   MessageTone,
   RadarRun,
 } from "@/lib/types";
+import { authFetch } from "@/lib/firebase-client";
 import {
   ArcGauge,
   ScoreTicks,
@@ -350,7 +351,7 @@ export function IcpProfileView({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch("/api/icp")
+    authFetch("/api/icp")
       .then((r) => r.json())
       .then((d) => setIcp(d.icp))
       .catch(() => {});
@@ -361,7 +362,7 @@ export function IcpProfileView({
     if (!icp) return;
     setSaving(true);
     try {
-      const res = await fetch("/api/icp", {
+      const res = await authFetch("/api/icp", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(icp),
@@ -369,7 +370,7 @@ export function IcpProfileView({
       if (res.ok) {
         const d = await res.json();
         setIcp(d.icp);
-        onShowToast("Profil Target & ICP berhasil disimpan. AI akan memakai aturan terbaru ini.");
+        onShowToast("Profil Target & ICP berhasil disimpan permanen ke Firestore.");
       }
     } finally {
       setSaving(false);
@@ -534,7 +535,7 @@ export function SettingsView({
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch("/api/settings", {
+      const res = await authFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
@@ -542,7 +543,7 @@ export function SettingsView({
       if (res.ok) {
         const d = await res.json();
         onSettingsSaved(d.settings);
-        onShowToast("Pengaturan API & batas harian berhasil disimpan.");
+        onShowToast("Pengaturan API & batas harian tersimpan permanen di Firestore.");
       }
     } finally {
       setSaving(false);
@@ -552,7 +553,7 @@ export function SettingsView({
   async function handleTestTelegram() {
     setTestingTg(true);
     try {
-      const res = await fetch("/api/telegram/test", { method: "POST" });
+      const res = await authFetch("/api/telegram/test", { method: "POST" });
       const d = await res.json();
       onShowToast(d.message || "Selesai uji Telegram.");
     } finally {
@@ -574,11 +575,11 @@ export function SettingsView({
           <div className="space-y-4">
             <div>
               <h2 className="font-heading text-[15px] font-semibold text-[#111827]">
-                Kunci API Gratis (Rp0 — Disimpan Lokal di SQLite)
+                Kunci API Gratis (Rp0 — Tersimpan Aman per Akun Google)
               </h2>
               <p className="mt-0.5 text-xs text-[#6B7280]">
                 Tanpa API key pun aplikasi tetap bisa dipakai di Mode Simulasi. Isi 2 kunci utama
-                (Gemini + Serper) untuk beralih ke Mode Live.
+                (Gemini + Serper) untuk beralih ke Mode Live — tersimpan otomatis di Cloud Firestore.
               </p>
             </div>
 
@@ -600,7 +601,7 @@ export function SettingsView({
                 type="password"
                 value={form.gemini_api_key}
                 onChange={(e) => setForm({ ...form, gemini_api_key: e.target.value })}
-                placeholder="AIza..."
+                placeholder="AIza... atau AQ..."
                 className="w-full rounded-xl border border-[#E5E7EB] px-3.5 py-2 font-mono text-xs text-[#111827] focus:border-[#F97316] focus:outline-none"
               />
             </div>
@@ -669,6 +670,22 @@ export function SettingsView({
                 />
               </div>
             </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#EAECEF] bg-[#FAFAFB] p-3">
+              <input
+                type="checkbox"
+                checked={Boolean(form.auto_telegram_digest)}
+                onChange={(e) =>
+                  setForm({ ...form, auto_telegram_digest: e.target.checked })
+                }
+                className="mt-0.5 h-4 w-4 rounded border-[#D1D5DB] accent-[#F97316]"
+              />
+              <span className="text-xs leading-relaxed text-[#374151]">
+                <strong className="text-[#111827]">Notifikasi Telegram Otomatis:</strong> Kirim
+                ringkasan 5 prospek panas (skor ≥ 80%) langsung ke Telegram setiap selesai scan
+                Radar Live.
+              </span>
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -778,8 +795,9 @@ export function SettingsView({
           </div>
 
           <div className="rounded-xl border border-[#FFEDD5] bg-[#FFF9F5] p-3.5 text-xs text-[#9A3412]">
-            Semua data prospek, catatan, dan pengaturan Anda tersimpan aman secara lokal di file
-            database <code className="font-mono">data/lead-radar.db</code> tanpa biaya server.
+            Semua prospek, catatan, profil ICP, dan API key Anda disinkronkan otomatis ke Cloud
+            Firestore (<code className="font-mono">radarlead-db</code>) dan dikunci pribadi per
+            akun Google, sehingga aman lintas restart Cloud Run.
           </div>
         </div>
       </div>
