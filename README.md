@@ -17,10 +17,20 @@
 Banyak agensi, freelancer, maupun *AI Builder* kesulitan mencari klien secara konsisten tanpa terkena blokir akun (*ban*) atau terbebani biaya langganan alat asing ratusan dolar per bulan. **RadarLead AI** menyatukan seluruh alur tersebut dalam satu dashboard minimalis bergaya **White UI (Conceptzilla CRM + Milkinside)** dengan aksen oranye (`#F97316`):
 
 1. **Deteksi Sinyal 6 Kanal Publik:** Google Maps, Threads, X (Twitter), LinkedIn, Instagram, dan E-Commerce (Shopee/Tokopedia) melalui **Serper API** (`/maps` & `/search` — kuota gratis 2.500 pencarian).
-2. **AI Lead Scoring & Penulis Draf Value-First:** Menggunakan **Google Gemini API** (mendukung kunci `AIza...` maupun `AQ...` via header `x-goog-api-key`) dengan rantai *auto-fallback* model (`gemini-2.5-flash-lite` → `gemini-3.5-flash-lite` → `gemini-3.8-flash`) dan batas waktu 20 detik per panggilan agar tahan terhadap error `HTTP 503`.
+2. **Penilaian AI** memakai kutipan Gemini yang dicocokkan dengan judul atau cuplikan Serper. Skor dihitung di server. Draf memakai pilihan layanan dari profil pengguna dan ajakan terbatas.
 3. **Kirim Aman Anti-Ban (Human-in-the-Loop):** Tombol 1-klik membuka `wa.me` / `mailto:` dengan pesan siap kirim, pengingat batas harian yang bisa diatur (5–25 kontak/hari), dan pelacakan status pipeline (`BARU` → `SIAP_KIRIM` → `DIKONTAK` → `DIBALAS` → `MEETING` → `CLOSING` / `SKIP`).
-4. **Umpan Balik Latih AI (*Negative Feedback Loop*):** Menandai prospek sebagai *Tidak Cocok (Skip)* beserta alasannya otomatis diteruskan ke prompt Gemini pada pencarian berikutnya agar AI makin akurat.
+4. **Umpan balik** menggunakan maksimal lima contoh terbaru dari setiap status SKIP, DIBALAS, MEETING dan CLOSING milik pengguna sebagai konteks prompt.
 5. **Login Google & Persistensi Cloud Penuh:** Dashboard terkunci pribadi menggunakan **Firebase Authentication (Google Sign-In)**, setiap endpoint `/api/*` memverifikasi ID Token lewat `firebase-admin/auth`, dan seluruh data (prospek, catatan, riwayat radar, profil ICP, serta API key) tersimpan permanen per akun di **Cloud Firestore Enterprise (`radarlead-db`)** dengan cache lokal SQLite (`/tmp/radarlead-data` di Cloud Run) sehingga tidak hilang saat *cold start*.
+### Penilaian dan batasan
+
+Bobot maksimum meliputi niat beli 30, kecocokan 25, kendala 20, nominal anggaran 10, publikasi 30 hari terakhir 10 dan format kontak 5. Tanpa kecocokan atau niat eksplisit skor dibatasi 49. Ambang riset 50, siap kirim 70 dan prioritas Telegram 85. Angka ini adalah skor aturan, bukan peluang transaksi. Verifikasi sumber dan kontak secara manual sebelum mengirim. Tidak ada audit situs atau konfirmasi pemilik nomor.
+
+Tanpa Serper pemindaian berhenti. Tanpa bukti atau jawaban Gemini yang valid, data live disimpan sebagai Belum dinilai (0 di penyimpanan). Ulangi pencarian untuk menilai kembali prospek baru tanpa skor. Simulasi lama disaring dari daftar berdasarkan ID dan pola nama yang dikenal. Skor lama tidak dipakai untuk menentukan prioritas.
+
+Jalankan uji lokal dengan perintah berikut setelah dependensi terpasang.
+
+    node --test radar.test.mjs
+
 6. **Ekspor Google Sheets & CSV + Notifikasi Telegram Otomatis:**
    - **Salin ke Sheets:** 1 klik menyalin format TSV (termasuk link `wa.me` siap klik & draf WA) untuk langsung di-paste (`Ctrl+V`) ke Google Sheets.
    - **Ekspor CSV (UTF-8 BOM):** Siap buka rapi di Microsoft Excel & Google Sheets (baik dari sisi klien maupun endpoint `/api/leads/export`).
@@ -37,7 +47,7 @@ Banyak agensi, freelancer, maupun *AI Builder* kesulitan mencari klien secara ko
 | **Database Cloud** | Cloud Firestore Enterprise (`radarlead-db`, region `asia-south1`) | Persistensi permanen terisolasi per `ownerId` untuk `leads`, `leadNotes`, `icpProfiles`, `radarRuns`, dan `userSettings`, dilindungi `firestore.rules` |
 | **Cache Lokal** | SQLite (`better-sqlite3`, mode WAL) | Cache baca/tulis cepat; otomatis memakai `./data/lead-radar.db` di lokal dan `/tmp/radarlead-data/lead-radar.db` di Cloud Run dengan hidrasi awal otomatis dari Firestore |
 | **Mesin Pencari Sinyal** | Serper API (`/maps` & `/search`) | Menarik data bisnis lokal, nomor telepon/WhatsApp (`bookingLinks` + normalisasi `62...` bersih tanpa query string), website, dan sinyal medsos/e-commerce |
-| **Otak AI** | Google Gemini API (`generativelanguage.googleapis.com`) | Scoring kecocokan 0–100%, deteksi celah masalah, dan penulisan 3 variasi draf outreach (`WhatsApp`, `Email`, `Balas Komentar`) dengan 3 gaya bahasa (`santai`, `profesional`, `singkat`) |
+| **Otak AI** | Google Gemini API | Ekstraksi bukti dan pilihan layanan untuk draf |
 | **Notifikasi** | Telegram Bot API (`parse_mode: HTML`) | Pengiriman otomatis/manual ringkasan 5 prospek prioritas dengan tombol aksi langsung |
 | **Hosting** | Google Cloud Run (`asia-south1`, runtime `nodejs22`, `--no-build`) | Serverless gratis pada Starter Tier dengan domain kustom `radarlead-ai.cloud.run` |
 
@@ -50,7 +60,7 @@ Banyak agensi, freelancer, maupun *AI Builder* kesulitan mencari klien secara ko
    - Mendukung fallback tautan *"Buka di Browser untuk Login"* jika dibuka di webview/iframe terbatas.
 2. **Prospek (Halaman Utama)**
    - **AI Command Bar:** Masukkan target prospek dalam bahasa alami + pilih sumber (`Semua`, `Google Maps`, `Threads`, `X`, `LinkedIn`, `Instagram`, `E-Commerce`).
-   - **4-Column KPI Strip:** Prospek Baru (24 Jam), Lolos Saringan AI ≥ 80%, Siap Kirim Hari Ini, dan Tingkat Balasan (*Reply Rate*).
+   - **4-Column KPI Strip:** Prospek Baru (24 Jam), Lolos Saringan AI ≥ 70%, Siap Kirim Hari Ini, dan Tingkat Balasan (*Reply Rate*).
    - **Filter & Tab Cepat:** `Semua`, `Panas ≥85%`, `Favorit`, `Baru`, `Siap Kirim`, `Dibalas`, `Skip`, plus pencarian teks & filter sumber.
    - **Toolbar Aksi Cepat:** `Salin ke Sheets`, `CSV`, `Telegram`, dan `Tambah Prospek` manual.
    - **Floating Bulk-Action Bar:** Ubah status massal (`Siap Kirim`, `Dikontak`, `Skip`) atau hapus massal beberapa prospek sekaligus.
@@ -92,7 +102,7 @@ ai-lead-radar/
     │       ├── leads/[id]/route.ts          # GET/PATCH/DELETE detail prospek & catatan
     │       ├── leads/[id]/notes/route.ts    # POST tambah catatan follow-up prospek
     │       ├── leads/[id]/regenerate/route.ts # POST tulis ulang draf pesan via Gemini AI
-    │       ├── radar/run/route.ts           # POST jalankan Radar AI (Live Serper+Gemini / Simulasi)
+    │       ├── radar/run/route.ts           # POST pencarian Serper dan penilaian Gemini
     │       ├── settings/route.ts            # GET/PUT pengaturan API key, batas aman, & Telegram
     │       └── telegram/test/route.ts       # POST kirim ringkasan 5 prospek panas ke Telegram
     ├── components/

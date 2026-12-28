@@ -84,7 +84,7 @@ export function getDb(): Database.Database {
       whatsapp TEXT DEFAULT '',
       email TEXT DEFAULT '',
       social_handle TEXT DEFAULT '',
-      fit_score INTEGER NOT NULL DEFAULT 80,
+      fit_score INTEGER NOT NULL DEFAULT 0,
       fit_reason TEXT DEFAULT '',
       status TEXT NOT NULL DEFAULT 'BARU',
       draft_wa TEXT DEFAULT '',
@@ -198,353 +198,18 @@ function ensureOwnerBaseRows(db: Database.Database, ownerId: string) {
   }
 }
 
-function seedDemoLeadsForOwner(db: Database.Database, ownerId: string) {
-  const leadCount = db
-    .prepare("SELECT COUNT(*) as c FROM leads WHERE owner_id = ?")
-    .get(ownerId) as { c: number };
-  if (leadCount.c > 0) return;
-  const suffix = ownerId === DEFAULT_OWNER_ID ? "" : `-${ownerId.slice(0, 6)}`;
-  {
-    const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
-
-    const seedLeads: Omit<Lead, "is_favorite">[] = [
-      {
-        id: "lead-001",
-        name: "dr. Nadia Kusuma",
-        company: "Lumiere Aesthetic Clinic",
-        role: "Founder & Medical Director",
-        source: "Google Maps",
-        city: "Jakarta Selatan",
-        signal_title: "Rating 4.6 (418 ulasan) — 5 ulasan terbaru keluhkan admin WA slow response",
-        signal_excerpt: "Pelayanan dokter bagus banget, cuma agak susah booking via WA kalau malam hari baru dibalas besok siang.",
-        signal_url: "https://maps.google.com/?q=Lumiere+Aesthetic+Clinic+Jakarta+Selatan",
-        website_url: "",
-        detected_problem: "Belum punya website booking resmi & admin WA lambat balas di luar jam kerja",
-        whatsapp: "6281288901122",
-        email: "partnership@lumiereclinic.id",
-        social_handle: "@lumiereclinic.jkt",
-        fit_score: 96,
-        fit_reason: "Klinik high-ticket di Jakarta Selatan dengan volume chat tinggi, belum memiliki website booking, dan keluhan respon WA terlihat langsung di ulasan publik.",
-        status: "SIAP_KIRIM",
-        draft_wa: "Halo Dok Nadia / Tim Lumiere Aesthetic Clinic, saya sempat lihat ulasan klinik di Google Maps yang rating-nya bagus banget (4.6 dari 400+ pasien). Cuma terlihat beberapa pasien mengeluh chat WA malam hari baru dibalas besok siang. Saya sempat buatkan demo singkat 1 menit AI CS WhatsApp yang bisa bantu jawab pricelist & catat booking pasien otomatis 24 jam. Boleh saya kirim link demonya buat gambaran? Gratis kok Dok.",
-        draft_email: "Subjek: Ide bantu respon booking WA 24 jam di Lumiere Aesthetic Clinic\n\nHalo Tim Lumiere,\n\nSaya memperhatikan ulasan pasien Lumiere di Google Maps sangat positif, namun beberapa pasien baru mengeluhkan respon chat booking di luar jam operasional.\n\nSaya membantu klinik memasang AI Customer Service WhatsApp yang menjawab pertanyaan treatment, pricelist, hingga penjadwalan otomatis 24/7.\n\nJika berkenan, saya bisa kirimkan demo interaktif berdurasi 1 menit khusus untuk alur booking Lumiere (gratis, tanpa komitmen).\n\nSalam hangat,\nChristian",
-        draft_reply: "Halo tim Lumiere! Keren banget ratingnya 4.6. Kalau butuh bantuan sistem AI CS WA biar booking malam hari otomatis terlayani, boleh banget kita diskusi santai.",
-        not_fit_reason: "",
-        created_at: hoursAgo(2),
-        contacted_at: null,
-        updated_at: hoursAgo(2),
-      },
-      {
-        id: "lead-002",
-        name: "Raka Pratama",
-        company: "Vela Living Interior",
-        role: "Co-Founder",
-        source: "Threads",
-        city: "Tangerang",
-        signal_title: "Posting di Threads mencari jasa pembuatan website portofolio & kalkulator estimasi",
-        signal_excerpt: "Ada rekomendasi developer yang bisa bikin website interior yang clean + ada form estimasi budget otomatis masuk WA? Lagi butuh buat Q1 nih.",
-        signal_url: "https://www.threads.net/@rakapratama.interior",
-        website_url: "https://instagram.com/velaliving.id",
-        detected_problem: "Sedang aktif mencari jasa web portofolio + integrasi estimasi ke WhatsApp",
-        whatsapp: "628119234567",
-        email: "raka@velaliving.id",
-        social_handle: "@rakapratama.interior",
-        fit_score: 94,
-        fit_reason: "Sinyal niat beli langsung (explicit intent) di Threads 3 jam lalu dari pemilik bisnis desain interior high-ticket.",
-        status: "SIAP_KIRIM",
-        draft_wa: "Halo Mas Raka, saya lihat postingan Mas di Threads soal cari jasa website interior + kalkulator estimasi budget yang langsung masuk WA. Kebetulan saya sering bangun web bisnis + automasi WA seperti itu. Kalau boleh, saya buatkan preview mockup halaman depan Vela Living dalam 24 jam biar Mas bisa lihat cocok atau tidaknya?",
-        draft_email: "Subjek: Rekomendasi Website Portofolio + Kalkulator Estimasi Vela Living\n\nHalo Mas Raka,\n\nSaya melihat postingan Mas di Threads terkait kebutuhan website portofolio dengan kalkulator estimasi otomatis ke WhatsApp.\n\nSaya siap bantu buatkan konsep cepat sekaligus contoh demo sistem yang pernah saya kerjakan.\n\nSalam,\nChristian",
-        draft_reply: "Halo Mas Raka! Kebetulan saya spesialis bikin website bisnis + integrasi kalkulator estimasi otomatis ke WA. Boleh saya kirim contoh portofolio & estimasi waktunya via DM/WA?",
-        not_fit_reason: "",
-        created_at: hoursAgo(3),
-        contacted_at: null,
-        updated_at: hoursAgo(3),
-      },
-      {
-        id: "lead-003",
-        name: "Sinta Maharani",
-        company: "AuraGlow Official Store",
-        role: "Owner Brand Skincare",
-        source: "E-Commerce",
-        city: "Bandung",
-        signal_title: "12.400+ terjual di Shopee — ulasan bintang 2 soroti chat komplain & klaim retur lambat",
-        signal_excerpt: "Produknya cocok, tapi pas paket bocor proses klaim garansinya ribet dan admin balasnya lama banget sampai 2 hari.",
-        signal_url: "https://shopee.co.id/search?keyword=AuraGlow",
-        website_url: "https://auraglow.id",
-        detected_problem: "Volume order tinggi di marketplace, tapi proses CS & klaim retur masih manual/lambat",
-        whatsapp: "6285720193344",
-        email: "halo@auraglow.id",
-        social_handle: "@auraglow.official",
-        fit_score: 92,
-        fit_reason: "Brand skincare dengan omzet terbukti tinggi dan punya masalah spesifik pada layanan CS & sistem klaim garansi—sangat cocok dengan AI CS + Auto Claim.",
-        status: "BARU",
-        draft_wa: "Halo Kak Sinta / Tim AuraGlow, salam kenal! Saya lihat penjualan AuraGlow di Shopee luar biasa ramai. Waktu cek ulasan, produknya disukai banget tapi ada beberapa pembeli komplain proses klaim paket rusak agak lama dibalas admin. Saya kebetulan sudah membangun sistem AI CS + Auto-Claim khusus brand online yang bisa verifikasi foto/resi klaim otomatis dalam 30 detik. Boleh saya kirim video demo 1 menitnya Kak?",
-        draft_email: "Subjek: Solusi Otomasi CS & Klaim Retur untuk AuraGlow\n\nHalo Tim AuraGlow,\n\nSelamat atas pertumbuhan penjualan AuraGlow. Saya melihat ada celah optimasi pada penanganan chat komplain & klaim retur agar rating toko tetap terjaga di 4.9+.\n\nSaya memiliki sistem AI CS + Auto-Claim yang dapat mempercepat proses verifikasi klaim otomatis. Boleh saya kirimkan demo singkatnya?\n\nTerima kasih,\nChristian",
-        draft_reply: "Halo Kak Sinta, keren banget pertumbuhan AuraGlow! Kalau tim butuh otomasi penanganan klaim/retur biar admin nggak kewalahan, saya punya demo sistem Auto-Claim yang siap dicoba.",
-        not_fit_reason: "",
-        created_at: hoursAgo(5),
-        contacted_at: null,
-        updated_at: hoursAgo(5),
-      },
-      {
-        id: "lead-004",
-        name: "Budi Santoso",
-        company: "Karya Mandiri Properti",
-        role: "Head of Sales",
-        source: "LinkedIn",
-        city: "Surabaya",
-        signal_title: "Komentar di postingan LinkedIn soal leads iklan Meta banyak yang tidak ter-follow up",
-        signal_excerpt: "Setuju banget, tim sales kami kewalahan follow up ratusan chat masuk dari iklan properti tiap minggu, banyak yang keburu dingin.",
-        signal_url: "https://www.linkedin.com/feed/",
-        website_url: "https://karyamandiriproperti.co.id",
-        detected_problem: "Leads iklan Meta tinggi tapi bocor karena telat follow-up & belum pakai CRM AI",
-        whatsapp: "6281330554499",
-        email: "budi.santoso@karyamandiriproperti.co.id",
-        social_handle: "linkedin.com/in/budisantoso-prop",
-        fit_score: 90,
-        fit_reason: "Pengambil keputusan sales properti (nilai transaksi besar) yang secara terbuka mengeluhkan kebocoran leads dari iklan.",
-        status: "DIBALAS",
-        draft_wa: "Halo Pak Budi, saya baca komentar Bapak di LinkedIn soal leads iklan properti yang sering keburu dingin karena tim sales kewalahan balas cepat. Saya bantu pasang AI Sales Assistant + CRM Omnichannel yang merespons prospek dalam 5 detik, mengkualifikasi budget/lokasi, lalu meneruskan yang serius ke sales Bapak. Kapan Bapak ada waktu 10 menit buat lihat demonya?",
-        draft_email: "Subjek: Menekan Leads Bocor dari Iklan Properti Karya Mandiri\n\nHalo Pak Budi,\n\nMembaca komentar Bapak di LinkedIn terkait tantangan follow-up cepat untuk leads iklan properti, saya ingin berbagi demo singkat AI Sales Qualifier + Omnichannel CRM yang dirancang khusus untuk tim sales properti.\n\nSalam,\nChristian",
-        draft_reply: "Setuju Pak Budi! Biasanya 60% leads iklan dingin kalau lewat 15 menit nggak dibalas. Kami biasa bantu tim properti pasang AI qualifier di WA supaya sales tinggal fokus closing yang serius.",
-        not_fit_reason: "",
-        created_at: hoursAgo(14),
-        contacted_at: hoursAgo(10),
-        updated_at: hoursAgo(4),
-      },
-      {
-        id: "lead-005",
-        name: "Dimas Wijaya",
-        company: "ScaleUp Digital Agency",
-        role: "Managing Partner",
-        source: "X",
-        city: "Jakarta Pusat",
-        signal_title: "Tweet mencari partner teknis untuk bangun dashboard CRM & AI CS untuk klien agensi",
-        signal_excerpt: "Lagi cari tech partner/builder yang udah punya pengalaman bikin Omnichannel AI CRM buat klien UMKM & klinik kami. Drop portofolio dong!",
-        signal_url: "https://x.com/dimaswijaya_mkt",
-        website_url: "https://scaleupagency.id",
-        detected_problem: "Agensi digital butuh partner teknis white-label untuk AI CS & CRM klien mereka",
-        whatsapp: "628180998877",
-        email: "dimas@scaleupagency.id",
-        social_handle: "@dimaswijaya_mkt",
-        fit_score: 95,
-        fit_reason: "Peluang kolaborasi B2B berulang (1 agensi = banyak klien) dan kebutuhan 100% cocok dengan portofolio AI CS & CRM.",
-        status: "MEETING",
-        draft_wa: "Halo Mas Dimas, saya lihat tweet Mas soal cari tech partner yang sudah berpengalaman bikin Omnichannel AI CRM & AI CS. Kebetulan saya sudah punya sistem jadi yang siap didemokan langsung. Boleh saya kirim link live demo + jadwal ngobrol santai 15 menit minggu ini?",
-        draft_email: "Subjek: Partner Teknis Omnichannel AI CRM — Portofolio & Demo\n\nHalo Mas Dimas,\n\nMenanggapi tweet Mas di X, saya seorang AI & Web builder yang sudah membangun sistem Omnichannel AI CRM dan AI CS.\n\nTerlampir tautan portofolio saya, siap untuk sesi demo singkat kapan pun Mas berkenan.\n\nSalam,\nChristian",
-        draft_reply: "Halo Mas Dimas! Saya sudah bangun Omnichannel AI CRM + AI Customer Service yang siap pakai untuk UMKM & klinik. Boleh saya DM link demo & portofolionya?",
-        not_fit_reason: "",
-        created_at: hoursAgo(26),
-        contacted_at: hoursAgo(20),
-        updated_at: hoursAgo(6),
-      },
-      {
-        id: "lead-006",
-        name: "drg. Clara Tan",
-        company: "SmileCraft Dental Studio",
-        role: "Pemilik Klinik",
-        source: "Instagram",
-        city: "Jakarta Barat",
-        signal_title: "Akun IG 24K followers aktif jalankan Meta Ads — link bio masih Linktree standar",
-        signal_excerpt: "Iklan promo veneer & aligner ramai komentar 'cek harga dok' tapi banyak komentar belum terbalas lebih dari 12 jam.",
-        signal_url: "https://instagram.com/smilecraft.dental",
-        website_url: "",
-        detected_problem: "Sudah bakar budget iklan IG tapi tidak punya landing page khusus & auto-reply komentar",
-        whatsapp: "6281299443311",
-        email: "hello@smilecraftdental.id",
-        social_handle: "@smilecraft.dental",
-        fit_score: 88,
-        fit_reason: "Sudah punya budget marketing (iklan aktif) dan margin layanan tinggi, namun konversi iklan bocor di komentar dan link bio.",
-        status: "DIKONTAK",
-        draft_wa: "Halo Dok Clara / Tim SmileCraft Dental, saya lihat iklan promo aligner-nya ramai banget yang komen tanya harga. Cuma sayang banget beberapa komentar belum sempat terbalas cepat. Kalau dipasang auto-DM resmi IG + landing page booking khusus promo, konversi iklannya bisa naik signifikan tanpa tambah budget iklan. Boleh saya kirimkan gambaran singkatnya Dok?",
-        draft_email: "Subjek: Optimasi Konversi Iklan IG SmileCraft Dental\n\nHalo Tim SmileCraft Dental,\n\nSaya melihat engagement iklan aligner Anda sangat tinggi di Instagram. Saya ingin menawarkan solusi landing page khusus promo + integrasi AI CS agar setiap komentar tanya harga langsung tertangani otomatis.\n\nSalam,\nChristian",
-        draft_reply: "Keren banget hasil veneer-nya Dok! Kalau tim butuh bantuan otomasi balas komentar 'cek harga' biar nggak ada calon pasien terlewat, kabari ya.",
-        not_fit_reason: "",
-        created_at: hoursAgo(30),
-        contacted_at: hoursAgo(18),
-        updated_at: hoursAgo(18),
-      },
-      {
-        id: "lead-007",
-        name: "Hendra Gunawan",
-        company: "Sentosa Logistik Cargo",
-        role: "Operations Director",
-        source: "Google Maps",
-        city: "Surabaya",
-        signal_title: "Website lama belum mobile-friendly & pelanggan sering tanya cek resi via WA manual",
-        signal_excerpt: "Ekspedisi amanah dan cepat, tapi kalau mau cek posisi barang harus chat admin berkali-kali.",
-        signal_url: "https://maps.google.com/?q=Sentosa+Logistik+Surabaya",
-        website_url: "http://sentosacargo-example.co.id",
-        detected_problem: "Website usang (non-HTTPS/tidak responsif) & beban admin tinggi untuk pertanyaan cek resi/tarif",
-        whatsapp: "628113450098",
-        email: "ops@sentosacargo.co.id",
-        social_handle: "",
-        fit_score: 85,
-        fit_reason: "Bisnis B2B logistik mapan dengan volume pertanyaan berulang (cek tarif & resi) yang ideal diotomatisasi pakai AI CS + pembaruan website.",
-        status: "SIAP_KIRIM",
-        draft_wa: "Halo Pak Hendra / Tim Sentosa Logistik, saya sempat cek profil Sentosa Cargo di Google Maps—ulasan pengirimannya sangat bagus. Cuma saya lihat websitenya agak sulit dibuka di HP dan banyak pelanggan menanyakan status resi lewat chat admin. Saya bisa bantu perbarui websitenya sekaligus pasang bot AI WA untuk cek tarif & resi otomatis. Boleh saya kirimkan contoh simulasinya Pak?",
-        draft_email: "Subjek: Otomasi Cek Tarif & Resi WhatsApp untuk Sentosa Logistik\n\nHalo Pak Hendra,\n\nSaya melihat peluang efisiensi besar di tim operasional Sentosa Cargo melalui pembaruan website mobile-friendly dan AI WhatsApp untuk cek tarif/resi otomatis.\n\nSalam,\nChristian",
-        draft_reply: "",
-        not_fit_reason: "",
-        created_at: hoursAgo(42),
-        contacted_at: null,
-        updated_at: hoursAgo(42),
-      },
-      {
-        id: "lead-008",
-        name: "Maya Putri",
-        company: "Kopi Senja Roastery",
-        role: "Owner",
-        source: "Google Maps",
-        city: "Bandung",
-        signal_title: "Roastery B2B supply biji kopi ke kafe — belum ada katalog online & form pemesanan grosir",
-        signal_excerpt: "Biji kopinya konsisten buat kedai kami, cuma kalau mau reorder stok harus tunggu pricelist PDF dikirim manual.",
-        signal_url: "https://maps.google.com/?q=Kopi+Senja+Roastery+Bandung",
-        website_url: "",
-        detected_problem: "Supplier B2B aktif tanpa katalog website & pemesanan ulang masih manual lewat PDF",
-        whatsapp: "6282120887766",
-        email: "b2b@kopisenjaroastery.id",
-        social_handle: "@kopisenjaroastery",
-        fit_score: 81,
-        fit_reason: "Punya segmen B2B berulang (supply kafe) yang bisa sangat terbantu oleh web katalog grosir + AI CS reorder.",
-        status: "BARU",
-        draft_wa: "Halo Mba Maya / Tim Kopi Senja Roastery, saya lihat Kopi Senja banyak supply ke kafe-kafe di Bandung. Kalau belum ada katalog web khusus klien B2B supaya pemilik kafe bisa langsung cek stok, harga grosir, & reorder otomatis via WA, saya bisa bantu buatkan contoh tampilannya gratis dulu buat gambaran. Minat lihat Mba?",
-        draft_email: "Subjek: Katalog Grosir Online untuk Klien Kafe Kopi Senja\n\nHalo Mba Maya,\n\nSaya ingin menawarkan ide sederhana untuk mempermudah klien kafe melakukan pemesanan ulang biji kopi melalui web katalog & notifikasi WA otomatis.\n\nSalam,\nChristian",
-        draft_reply: "",
-        not_fit_reason: "",
-        created_at: hoursAgo(50),
-        contacted_at: null,
-        updated_at: hoursAgo(50),
-      },
-      {
-        id: "lead-009",
-        name: "Fajar Nugroho",
-        company: "Bintang Motor Workshop",
-        role: "Manajer Bengkel",
-        source: "Threads",
-        city: "Jakarta Timur",
-        signal_title: "Tanya di Threads soal cara kirim pengingat servis rutin otomatis ke WhatsApp pelanggan",
-        signal_excerpt: "Teman-teman yang punya bengkel mobil, kalian pakai aplikasi apa ya buat reminder servis berkala otomatis ke WA pelanggan biar pada balik lagi?",
-        signal_url: "https://www.threads.net/@fajarnugroho.auto",
-        website_url: "",
-        detected_problem: "Mencari sistem CRM sederhana + pengingat servis otomatis ke WhatsApp",
-        whatsapp: "6281588772211",
-        email: "fajar@bintangmotor.id",
-        social_handle: "@fajarnugroho.auto",
-        fit_score: 87,
-        fit_reason: "Menanyakan langsung solusi CRM & automasi WA di Threads; tingkat urgensi tinggi.",
-        status: "DIKONTAK",
-        draft_wa: "Halo Pak Fajar, saya lihat pertanyaan Bapak di Threads soal reminder servis rutin otomatis ke WA pelanggan bengkel. Saya sudah biasa bangun alur CRM + WhatsApp reminder seperti itu yang gampang dipakai admin bengkel. Boleh saya tunjukkan demo singkat alurnya Pak?",
-        draft_email: "Subjek: Sistem Reminder Servis Otomatis WhatsApp untuk Bengkel\n\nHalo Pak Fajar,\n\nMenjawab pertanyaan Bapak di Threads, berikut gambaran singkat sistem CRM reminder servis otomatis berbasis WhatsApp yang mudah dijalankan tim bengkel.\n\nSalam,\nChristian",
-        draft_reply: "Halo Pak Fajar! Paling simpel bisa pakai CRM ringan yang otomatis kirim pengingat H-7 jadwal ganti oli/servis ke WA pelanggan + langsung kasih tombol booking slot. Kalau mau lihat contoh alurnya boleh saya share ya Pak.",
-        not_fit_reason: "",
-        created_at: hoursAgo(62),
-        contacted_at: hoursAgo(40),
-        updated_at: hoursAgo(36),
-      },
-      {
-        id: "lead-010",
-        name: "Andi Reseller Gadget",
-        company: "Toko Aksesoris Murah",
-        role: "Dropshipper",
-        source: "E-Commerce",
-        city: "Bekasi",
-        signal_title: "Akun dropshipper skala kecil dengan margin produk di bawah Rp25.000",
-        signal_excerpt: "Jual casing HP grosir satuan harga Rp15.000.",
-        signal_url: "https://tokopedia.com",
-        website_url: "",
-        detected_problem: "Margin terlalu tipis untuk berlangganan sistem otomasi kustom",
-        whatsapp: "",
-        email: "",
-        social_handle: "@aksesoris.murah.bks",
-        fit_score: 48,
-        fit_reason: "Skor rendah karena margin produk sangat kecil dan kemungkinan besar tidak masuk anggaran jasa pembuatan sistem kustom.",
-        status: "SKIP",
-        draft_wa: "",
-        draft_email: "",
-        draft_reply: "",
-        not_fit_reason: "Margin bisnis terlalu kecil (bukan target high-ticket)",
-        created_at: hoursAgo(70),
-        contacted_at: null,
-        updated_at: hoursAgo(68),
-      },
-    ];
-
-    const insertLead = db.prepare(`
-      INSERT OR IGNORE INTO leads (
-        id, owner_id, name, company, role, source, city, signal_title, signal_excerpt,
-        signal_url, website_url, detected_problem, whatsapp, email, social_handle,
-        fit_score, fit_reason, status, draft_wa, draft_email, draft_reply,
-        is_favorite, not_fit_reason, created_at, contacted_at, updated_at
-      ) VALUES (
-        @id, @owner_id, @name, @company, @role, @source, @city, @signal_title, @signal_excerpt,
-        @signal_url, @website_url, @detected_problem, @whatsapp, @email, @social_handle,
-        @fit_score, @fit_reason, @status, @draft_wa, @draft_email, @draft_reply,
-        @is_favorite, @not_fit_reason, @created_at, @contacted_at, @updated_at
-      )
-    `);
-
-    const insertMany = db.transaction(() => {
-      for (const l of seedLeads) {
-        insertLead.run({
-          ...l,
-          id: `${l.id}${suffix}`,
-          owner_id: ownerId,
-          is_favorite: l.fit_score >= 94 ? 1 : 0,
-        });
-      }
-    });
-    insertMany();
-
-    // Seed initial notes
-    db.prepare(`
-      INSERT OR IGNORE INTO lead_notes (id, owner_id, lead_id, content, author, created_at)
-      VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
-    `).run(
-      `note-001${suffix}`,
-      ownerId,
-      `lead-004${suffix}`,
-      "Pak Budi membalas WA dan minta dikirimkan estimasi biaya + demo alur CRM untuk 6 sales properti.",
-      "Anda",
-      hoursAgo(4),
-      `note-002${suffix}`,
-      ownerId,
-      `lead-005${suffix}`,
-      "Jadwal demo Zoom dikonfirmasi hari Kamis jam 14:00 WIB dengan Mas Dimas.",
-      "Anda",
-      hoursAgo(6)
-    );
-
-    // Seed initial radar run log
-    db.prepare(`
-      INSERT OR IGNORE INTO radar_runs (id, owner_id, prompt, source, total_found, total_qualified, mode, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      `run-001${suffix}`,
-      ownerId,
-      "Klinik kecantikan & dental di Jakarta Selatan dengan ulasan respon WA lambat",
-      "Google Maps",
-      14,
-      6,
-      "simulasi",
-      hoursAgo(2),
-      `run-002${suffix}`,
-      ownerId,
-      "Pemilik bisnis cari jasa website & AI CS di Threads & X",
-      "Threads",
-      12,
-      4,
-      "simulasi",
-      hoursAgo(5)
-    );
-  }
-}
-
 function rowToLead(row: Record<string, unknown>): Lead {
   const { owner_id: _ownerId, ...rest } = row;
   void _ownerId;
+  const legacy = !String(row.fit_reason).startsWith("AI v2 ·") &&
+    !String(row.fit_reason).startsWith("Belum dinilai");
   return {
     ...(rest as unknown as Lead),
+    ...(legacy ? {
+      fit_score: 0,
+      fit_reason: "Belum dinilai · Data lama. Periksa bukti dan draf sebelum menghubungi.",
+      status: row.status === "SIAP_KIRIM" ? "BARU" as const : row.status as LeadStatus,
+    } : {}),
     is_favorite: Boolean(row.is_favorite),
   };
 }
@@ -562,15 +227,8 @@ export async function hydrateUserFromFirestore(
   if (existing) return existing;
 
   const task = (async () => {
-    let hydratedOk = false;
-    let hasExistingRemoteData = false;
     try {
       const remote = await fetchUserWorkspaceFromFirestore(ownerId, ownerEmail);
-      hydratedOk = true;
-      hasExistingRemoteData = Boolean(
-        remote.icp || remote.settings || remote.leads.length > 0 || remote.runs.length > 0
-      );
-
       if (remote.icp) {
         db.prepare(`
           UPDATE user_icp_profiles SET
@@ -681,10 +339,6 @@ export async function hydrateUserFromFirestore(
     } catch {
       // Allow retry on next request if Firestore was temporarily unreachable
       hydratedOwners.delete(ownerId);
-    } finally {
-      if (!hydratedOk || !hasExistingRemoteData) {
-        seedDemoLeadsForOwner(db, ownerId);
-      }
     }
   })();
 
@@ -702,7 +356,12 @@ export function listLeads(
 ): Lead[] {
   const db = getDb();
   ensureOwnerBaseRows(db, ownerId);
-  const conditions: string[] = ["owner_id = @owner_id"];
+  const conditions: string[] = [
+    "owner_id = @owner_id",
+    "id NOT GLOB 'lead-00[1-9]' AND id NOT GLOB 'lead-00[1-9]-*'",
+    "id != 'lead-010' AND id NOT LIKE 'lead-010-%'",
+    "company NOT GLOB 'DermaPrime Clinic * #[0-9]*' AND company NOT GLOB 'Nusantara Modular Interior #[0-9]*' AND company NOT GLOB 'Velvet Botanica Store #[0-9]*'",
+  ];
   const params: Record<string, unknown> = { owner_id: ownerId };
 
   if (filters?.source && filters.source !== "ALL") {
@@ -719,7 +378,7 @@ export function listLeads(
 
   switch (filters?.tab) {
     case "panas":
-      conditions.push("fit_score >= 85 AND status != 'SKIP'");
+      conditions.push("fit_reason LIKE 'AI v2 ·%' AND fit_score >= 85 AND status != 'SKIP'");
       break;
     case "favorit":
       conditions.push("is_favorite = 1");
@@ -728,7 +387,7 @@ export function listLeads(
       conditions.push("status = 'BARU'");
       break;
     case "siap_kirim":
-      conditions.push("status = 'SIAP_KIRIM'");
+      conditions.push("status = 'SIAP_KIRIM' AND fit_score >= 70 AND fit_reason LIKE 'AI v2 ·%'");
       break;
     case "dibalas":
       conditions.push("status IN ('DIBALAS', 'MEETING', 'CLOSING')");
@@ -813,7 +472,9 @@ export function updateLead(
   if (!current) return null;
 
   const now = new Date().toISOString();
-  const nextStatus = patch.status ?? current.status;
+  const requested = patch.status ?? current.status;
+  const nextStatus = requested === "SIAP_KIRIM" && (patch.fit_score ?? current.fit_score) < 70
+    ? current.status : requested;
   let contactedAt = current.contacted_at;
 
   // Increment safe daily send counter when transitioning to DIKONTAK
@@ -1153,14 +814,16 @@ export function listRadarRuns(limit = 8, ownerId = DEFAULT_OWNER_ID): RadarRun[]
     .all(ownerId, limit) as RadarRun[];
 }
 
-export function getNotFitFeedback(limit = 5, ownerId = DEFAULT_OWNER_ID): string[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      "SELECT company, not_fit_reason FROM leads WHERE owner_id = ? AND status = 'SKIP' AND not_fit_reason != '' ORDER BY updated_at DESC LIMIT ?"
-    )
-    .all(ownerId, limit) as { company: string; not_fit_reason: string }[];
-  return rows.map((r) => `${r.company}: ${r.not_fit_reason}`);
+export function getOutcomeFeedback(ownerId: string) {
+  const history = listLeads(undefined, ownerId)
+    .sort((a,b) => b.updated_at.localeCompare(a.updated_at));
+  return ["SKIP", "DIBALAS", "MEETING", "CLOSING"].flatMap(status =>
+    history.filter(l => l.status === status).slice(0, 5).map(l => ({
+      status, source: l.source, category: l.role.slice(0, 80),
+      signal: l.signal_title.slice(0, 120),
+      reason: status === "SKIP" ? l.not_fit_reason.slice(0, 150) : "",
+    }))
+  );
 }
 
 export function getDashboardStats(ownerId = DEFAULT_OWNER_ID): DashboardStats {
@@ -1173,7 +836,7 @@ export function getDashboardStats(ownerId = DEFAULT_OWNER_ID): DashboardStats {
     (l) => new Date(l.created_at).getTime() >= oneDayAgo
   ).length;
 
-  const qualified = activeLeads.filter((l) => l.fit_score >= 80);
+  const qualified = activeLeads.filter((l) => l.fit_score >= 70);
   const avgScore = qualified.length
     ? Math.round(qualified.reduce((acc, l) => acc + l.fit_score, 0) / qualified.length)
     : 0;
@@ -1202,34 +865,30 @@ export function getDashboardStats(ownerId = DEFAULT_OWNER_ID): DashboardStats {
   const sourceBreakdown = sources
     .map((source) => {
       const items = activeLeads.filter((l) => l.source === source);
+      const rated = items.filter(l => l.fit_score > 0);
       return {
         source,
         count: items.length,
-        avgScore: items.length
-          ? Math.round(items.reduce((s, x) => s + x.fit_score, 0) / items.length)
+        avgScore: rated.length
+          ? Math.round(rated.reduce((s, x) => s + x.fit_score, 0) / rated.length)
           : 0,
       };
     })
     .filter((s) => s.count > 0);
 
-  // Build 7-day trend combining real timestamps + gentle baseline for empty days
+  // Build 7-day trend from saved leads
   const days = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
   const now = new Date();
   const dailyTrend = Array.from({ length: 7 }, (_, idx) => {
     const d = new Date(now);
     d.setDate(now.getDate() - (6 - idx));
     const dateKey = d.toISOString().slice(0, 10);
-    const matching = leads.filter((l) => l.created_at.slice(0, 10) === dateKey);
+    const matching = activeLeads.filter((l) => l.created_at.slice(0, 10) === dateKey);
     const label = idx === 6 ? "Hari ini" : days[d.getDay() === 0 ? 6 : d.getDay() - 1];
-    const baselineFound = [6, 9, 8, 12, 11, 14, 0][idx];
-    const baselineQual = [4, 6, 5, 9, 8, 10, 0][idx];
     return {
       label,
-      found: matching.length > 0 ? matching.length + Math.min(baselineFound, 6) : baselineFound,
-      qualified:
-        matching.length > 0
-          ? matching.filter((m) => m.fit_score >= 80).length + Math.min(baselineQual, 4)
-          : baselineQual,
+      found: matching.length,
+      qualified: matching.filter(m => m.status !== "SKIP" && m.fit_score >= 70).length,
     };
   });
 

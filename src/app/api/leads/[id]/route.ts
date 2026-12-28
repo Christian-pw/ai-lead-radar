@@ -38,6 +38,8 @@ export async function PATCH(
   try {
     const { id } = await context.params;
     const body = await req.json();
+    delete body.fit_score;
+    delete body.fit_reason;
     const updated = updateLead(id, body, user.uid);
     if (!updated) {
       return NextResponse.json({ error: "Prospek tidak ditemukan." }, { status: 404 });

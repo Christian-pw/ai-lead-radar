@@ -333,7 +333,7 @@ function parseFirestoreLead(id: string, data: Record<string, unknown>): Lead {
     whatsapp: strVal(data.whatsapp, ""),
     email: strVal(data.email, ""),
     social_handle: strVal(data.social_handle, ""),
-    fit_score: Math.max(0, Math.min(100, Math.round(numVal(data.fit_score, 80)))),
+    fit_score: Math.max(0, Math.min(100, Math.round(numVal(data.fit_score, 0)))),
     fit_reason: strVal(data.fit_reason, ""),
     status: strVal(data.status, "BARU") as Lead["status"],
     draft_wa: strVal(data.draft_wa, ""),

@@ -122,6 +122,7 @@ export function ArcGauge({
 }
 
 export function ScoreTicks({ score }: { score: number }) {
+  if (!score) return <span className="text-xs text-gray-500">Belum dinilai</span>;
   const filled = Math.max(1, Math.min(10, Math.round(score / 10)));
 
   return (

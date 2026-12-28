@@ -42,12 +42,12 @@ export function LeadDetailDrawer({
   const [activeTab, setActiveTab] = useState<"pesan" | "bukti" | "catatan">("pesan");
   const [channel, setChannel] = useState<"wa" | "email" | "reply">("wa");
   const [tone, setTone] = useState<MessageTone>("santai");
-  const [draftWa, setDraftWa] = useState("");
-  const [draftEmail, setDraftEmail] = useState("");
-  const [draftReply, setDraftReply] = useState("");
+  const [draftWa, setDraftWa] = useState(lead?.draft_wa || "");
+  const [draftEmail, setDraftEmail] = useState(lead?.draft_email || "");
+  const [draftReply, setDraftReply] = useState(lead?.draft_reply || "");
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [noteText, setNoteText] = useState("");
-  const [notFitInput, setNotFitInput] = useState("");
+  const [notFitInput, setNotFitInput] = useState(lead?.not_fit_reason || "");
   const [showNotFitBox, setShowNotFitBox] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -59,13 +59,6 @@ export function LeadDetailDrawer({
     if (!dialog) return;
 
     if (lead) {
-      setDraftWa(lead.draft_wa || "");
-      setDraftEmail(lead.draft_email || "");
-      setDraftReply(lead.draft_reply || "");
-      setShowNotFitBox(false);
-      setNotFitInput(lead.not_fit_reason || "");
-      setActiveTab("pesan");
-
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -172,8 +165,8 @@ export function LeadDetailDrawer({
         onUpdated(data.lead);
         onShowToast(
           data.mode === "live"
-            ? `Draf diperbarui oleh Gemini AI (gaya ${nextTone}).`
-            : `Draf diperbarui dalam mode simulasi (gaya ${nextTone}).`
+            ? `Ajakan dipilih oleh Gemini AI (gaya ${nextTone}).`
+            : `Draf diperbarui dengan templat netral (gaya ${nextTone}).`
         );
       }
     } finally {
@@ -319,16 +312,16 @@ export function LeadDetailDrawer({
             <div className="ambient-card-orange rounded-2xl border border-[#EAECEF] bg-white p-4">
               <div className="flex items-center gap-4">
                 <div className="shrink-0">
-                  <ArcGauge
+                  {lead.fit_score ? <ArcGauge
                     value={lead.fit_score}
                     size={96}
                     label="Cocok ICP"
                     color={lead.fit_score >= 85 ? "#16A34A" : "#F97316"}
-                  />
+                  /> : <span>Belum dinilai</span>}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                    Masalah Terdeteksi AI
+                    Bukti dan penilaian
                   </p>
                   <p className="text-sm font-medium text-[#111827] leading-snug">
                     {lead.detected_problem}

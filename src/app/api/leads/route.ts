@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     const whatsapp = normalizeIndonesianPhone(String(body.whatsapp || ""));
     const detectedProblem =
       String(body.detected_problem || "").trim() ||
-      "Potensi peningkatan konversi & otomasi layanan pelanggan";
+      "Kendala belum terkonfirmasi.";
 
     const lead = createLead(
       {
@@ -67,15 +67,15 @@ export async function POST(req: NextRequest) {
         whatsapp,
         email: String(body.email || "").trim(),
         social_handle: String(body.social_handle || "").trim(),
-        fit_score: Math.max(0, Math.min(100, Number(body.fit_score ?? 85))),
-        fit_reason: String(body.fit_reason || "Ditambahkan secara manual oleh pengguna.").trim(),
-        status: (body.status as LeadStatus) || "SIAP_KIRIM",
+        fit_score: 0,
+        fit_reason: "Belum dinilai · Input manual",
+        status: "BARU",
         draft_wa:
           String(body.draft_wa || "").trim() ||
-          `Halo ${name} / Tim ${company}, salam kenal! Saya melihat peluang untuk membantu di bagian ${detectedProblem.toLowerCase()}. Boleh saya kirimkan demo singkat 1 menit sebagai gambaran gratis?`,
+          `Halo ${name} / Tim ${company}, salam kenal! Boleh saya kirimkan demo singkat 1 menit sebagai gambaran gratis?`,
         draft_email:
           String(body.draft_email || "").trim() ||
-          `Subjek: Ide singkat untuk ${company}\n\nHalo ${name},\n\nSaya tertarik berbagi demo singkat 1 menit untuk membantu ${detectedProblem.toLowerCase()}.\n\nSalam hangat.`,
+          `Subjek: Ide singkat untuk ${company}\n\nHalo ${name},\n\nApakah Anda berkenan menerima contoh layanan kami?\n\nSalam hangat.`,
         draft_reply: String(body.draft_reply || "").trim(),
         is_favorite: Boolean(body.is_favorite),
         not_fit_reason: "",

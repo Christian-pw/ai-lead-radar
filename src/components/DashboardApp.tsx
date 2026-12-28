@@ -166,13 +166,6 @@ export function DashboardApp() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Detect embedded iframe on mount
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.self !== window.top) {
-      setNeedsStandaloneLink(true);
-    }
-  }, []);
-
   const refreshData = useCallback(async () => {
     if (!auth.currentUser) return;
     const [res, sRes] = await Promise.all([
@@ -193,6 +186,7 @@ export function DashboardApp() {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      if (window.self !== window.top) setNeedsStandaloneLink(true);
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
@@ -391,7 +385,7 @@ export function DashboardApp() {
           l.role,
           l.source,
           l.city,
-          `${l.fit_score}%`,
+          l.fit_score ? `${l.fit_score}%` : "Belum dinilai",
           l.status,
           l.detected_problem,
           cleanWa ? `+${cleanWa}` : "",
@@ -453,7 +447,7 @@ export function DashboardApp() {
           l.name,
           l.source,
           l.city,
-          `${l.fit_score}%`,
+          l.fit_score ? `${l.fit_score}%` : "Belum dinilai",
           l.status,
           l.detected_problem,
           cleanWa ? `+${cleanWa}` : "",
@@ -709,7 +703,7 @@ export function DashboardApp() {
           >
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-semibold text-[#111827]">
-                {isLiveMode ? "Mode Live Aktif" : "Mode Simulasi"}
+                {isLiveMode ? "Serper dikonfigurasi" : "Belum dikonfigurasi"}
               </span>
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -774,7 +768,7 @@ export function DashboardApp() {
                   isLiveMode ? "bg-[#16A34A]" : "bg-[#F97316]"
                 }`}
               />
-              {isLiveMode ? "API Live" : "Mode Simulasi Rp0"}
+              {isLiveMode ? "API Live" : "Serper belum diatur"}
             </span>
           </div>
         </header>
@@ -864,14 +858,13 @@ export function DashboardApp() {
                       <span className="text-2xl font-semibold text-[#111827] tabular-nums">
                         {stats.newToday}
                       </span>
-                      <span className="ml-2 text-xs font-semibold text-[#16A34A]">↗ +18%</span>
                     </div>
-                    <Sparkline values={[2, 4, 3, 5, 4, 6, Math.max(stats.newToday, 3)]} />
+                    <Sparkline values={stats.dailyTrend.map(day => day.found)} />
                   </div>
                 </div>
 
                 <div className="ambient-card-emerald p-4 sm:p-5">
-                  <p className="text-xs font-medium text-[#6B7280]">Lolos Saringan AI ≥80%</p>
+                  <p className="text-xs font-medium text-[#6B7280]">Lolos Saringan AI ≥70%</p>
                   <div className="mt-2 flex items-end justify-between gap-2">
                     <div>
                       <span className="text-2xl font-semibold text-[#111827] tabular-nums">
@@ -881,7 +874,7 @@ export function DashboardApp() {
                         avg {stats.avgScore}%
                       </span>
                     </div>
-                    <Sparkline values={[4, 5, 5, 7, 7, 8, stats.qualifiedCount]} color="#22C55E" />
+                    <Sparkline values={stats.dailyTrend.map(day => day.qualified)} color="#22C55E" />
                   </div>
                 </div>
 
@@ -894,7 +887,6 @@ export function DashboardApp() {
                       </span>
                       <span className="ml-2 text-xs font-medium text-[#F97316]">draf siap</span>
                     </div>
-                    <Sparkline values={[1, 3, 2, 4, 3, 5, stats.readyToSend]} color="#F59E0B" />
                   </div>
                 </div>
 
@@ -909,7 +901,6 @@ export function DashboardApp() {
                         {stats.repliedCount}/{stats.contactedCount}
                       </span>
                     </div>
-                    <Sparkline values={[10, 15, 18, 22, 24, 28, stats.replyRate || 25]} color="#16A34A" />
                   </div>
                 </div>
               </div>
@@ -1213,6 +1204,7 @@ export function DashboardApp() {
 
       {/* Slide-Over Lead Detail Drawer */}
       <LeadDetailDrawer
+        key={selectedLead?.id ?? "closed"}
         lead={selectedLead}
         onClose={() => setSelectedLead(null)}
         onUpdated={(updated) => {

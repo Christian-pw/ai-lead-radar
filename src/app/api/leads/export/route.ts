@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
         l.role,
         l.source,
         l.city,
-        `${l.fit_score}%`,
+        l.fit_score ? `${l.fit_score}%` : "Belum dinilai",
         l.status,
         l.detected_problem,
         cleanWa ? `+${cleanWa}` : "",

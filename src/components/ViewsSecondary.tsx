@@ -58,12 +58,12 @@ export function OverviewView({
                 ↗ +{stats.newToday} baru
               </span>
             </div>
-            <Sparkline values={[4, 6, 5, 8, 9, 10, stats.totalLeads]} color="#F97316" />
+            <Sparkline values={stats.dailyTrend.map(day => day.found)} color="#F97316" />
           </div>
         </div>
 
         <div className="ambient-card-emerald p-5">
-          <p className="text-xs font-medium text-[#6B7280]">Lolos Saringan AI (≥80%)</p>
+          <p className="text-xs font-medium text-[#6B7280]">Lolos Saringan AI (≥70%)</p>
           <div className="mt-2.5 flex items-end justify-between gap-2">
             <div>
               <span className="text-2xl font-semibold text-[#111827] tabular-nums">
@@ -73,7 +73,7 @@ export function OverviewView({
                 rata-rata {stats.avgScore}%
               </span>
             </div>
-            <Sparkline values={[3, 4, 5, 6, 7, 8, stats.qualifiedCount]} color="#22C55E" />
+            <Sparkline values={stats.dailyTrend.map(day => day.qualified)} color="#22C55E" />
           </div>
         </div>
 
@@ -88,7 +88,6 @@ export function OverviewView({
                 menunggu klik Anda
               </span>
             </div>
-            <Sparkline values={[2, 5, 3, 6, 4, 5, stats.readyToSend]} color="#F59E0B" />
           </div>
         </div>
 
@@ -103,7 +102,6 @@ export function OverviewView({
                 {stats.repliedCount}/{stats.contactedCount} kontak
               </span>
             </div>
-            <Sparkline values={[12, 18, 20, 22, 26, 30, stats.replyRate || 25]} color="#16A34A" />
           </div>
         </div>
       </div>
@@ -117,7 +115,7 @@ export function OverviewView({
                 Tren Penemuan Prospek (7 Hari)
               </h2>
               <p className="mt-0.5 text-xs text-[#6B7280]">
-                Perbandingan total sinyal ditemukan vs prospek lolos skor AI ≥ 80%
+                Perbandingan prospek aktif tersimpan vs prospek lolos skor AI ≥ 70%
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs text-[#6B7280]">
@@ -153,7 +151,7 @@ export function OverviewView({
                 Lihat daftar prospek →
               </button>
             </div>
-            <ArcGauge value={stats.avgScore || 88} size={112} label="Akurasi ICP" />
+            <ArcGauge value={stats.avgScore} size={112} label="Skor ICP" />
           </div>
 
           {/* Anti-Ban Daily Safe Counter */}
@@ -178,8 +176,7 @@ export function OverviewView({
               />
             </div>
             <p className="mt-2.5 text-xs text-[#6B7280]">
-              Menjaga tempo kirim manual 10–15 prospek/hari agar akun WhatsApp &amp; Email Anda
-              tetap 100% aman dari blokir.
+              Batas harian membantu mengatur tempo. Periksa relevansi dan izin kontak sebelum mengirim.
             </p>
           </div>
         </div>
@@ -249,7 +246,7 @@ export function OutreachQueueView({
   onSelectLead: (lead: Lead) => void;
   onQuickSendWa: (lead: Lead) => void;
 }) {
-  const queue = leads.filter((l) => l.status === "SIAP_KIRIM" || l.status === "BARU");
+  const queue = leads.filter((l) => l.status === "SIAP_KIRIM" && l.fit_score >= 70);
 
   return (
     <div className="space-y-5">
@@ -527,9 +524,7 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [testingTg, setTestingTg] = useState(false);
 
-  useEffect(() => {
-    setForm(settings);
-  }, [settings]);
+
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -542,6 +537,7 @@ export function SettingsView({
       });
       if (res.ok) {
         const d = await res.json();
+        setForm(d.settings);
         onSettingsSaved(d.settings);
         onShowToast("Pengaturan API & batas harian tersimpan permanen di Firestore.");
       }
@@ -578,7 +574,7 @@ export function SettingsView({
                 Kunci API Gratis (Rp0 — Tersimpan Aman per Akun Google)
               </h2>
               <p className="mt-0.5 text-xs text-[#6B7280]">
-                Tanpa API key pun aplikasi tetap bisa dipakai di Mode Simulasi. Isi 2 kunci utama
+                Pencarian memerlukan Serper. Penilaian memerlukan Gemini. Isi 2 kunci utama
                 (Gemini + Serper) untuk beralih ke Mode Live — tersimpan otomatis di Cloud Firestore.
               </p>
             </div>
@@ -615,9 +611,11 @@ export function SettingsView({
                 onChange={(e) => setForm({ ...form, gemini_model: e.target.value })}
                 className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm text-[#111827] focus:border-[#F97316] focus:outline-none"
               >
-                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Paling Hemat &amp; Cepat)</option>
-                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Seimbang)</option>
-                <option value="gemini-3.8-flash">gemini-3.8-flash (Analisis Paling Tajam)</option>
+                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                {!["gemini-2.5-flash-lite","gemini-2.5-flash"].includes(form.gemini_model) && (
+                  <option value={form.gemini_model}>{form.gemini_model} (tersimpan)</option>
+                )}
               </select>
             </div>
 
@@ -682,7 +680,7 @@ export function SettingsView({
               />
               <span className="text-xs leading-relaxed text-[#374151]">
                 <strong className="text-[#111827]">Notifikasi Telegram Otomatis:</strong> Kirim
-                ringkasan 5 prospek panas (skor ≥ 80%) langsung ke Telegram setiap selesai scan
+                ringkasan 5 prospek panas (skor ≥ 85%) langsung ke Telegram setiap selesai scan
                 Radar Live.
               </span>
             </label>
@@ -748,7 +746,7 @@ export function SettingsView({
                         ch.connected ? "bg-[#16A34A]" : "bg-[#9CA3AF]"
                       }`}
                     />
-                    {ch.connected ? "Terhubung (Live)" : "Mode Simulasi"}
+                    {ch.connected ? "Kunci diatur" : "Belum dikonfigurasi"}
                   </span>
                 </div>
               ))}
