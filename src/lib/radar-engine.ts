@@ -32,7 +32,7 @@ export function normalizeIndonesianPhone(raw: string): string {
 }
 
 function buildSearchQuery(prompt: string, source: LeadSource | "Semua"): {
-  endpoint: "places" | "search";
+  endpoint: "maps" | "search";
   query: string;
   resolvedSource: LeadSource;
 } {
@@ -40,7 +40,7 @@ function buildSearchQuery(prompt: string, source: LeadSource | "Semua"): {
 
   if (source === "Google Maps") {
     return {
-      endpoint: "places",
+      endpoint: "maps",
       query: cleanPrompt,
       resolvedSource: "Google Maps",
     };
@@ -65,7 +65,7 @@ function buildSearchQuery(prompt: string, source: LeadSource | "Semua"): {
   // Auto-detect best source from Indonesian prompt text
   const lower = cleanPrompt.toLowerCase();
   if (lower.includes("maps") || lower.includes("klinik") || lower.includes("kafe") || lower.includes("bengkel") || lower.includes("kontraktor")) {
-    return { endpoint: "places", query: cleanPrompt, resolvedSource: "Google Maps" };
+    return { endpoint: "maps", query: cleanPrompt, resolvedSource: "Google Maps" };
   }
   if (lower.includes("threads")) {
     return { endpoint: "search", query: `site:threads.net ${cleanPrompt}`, resolvedSource: "Threads" };
@@ -83,7 +83,7 @@ function buildSearchQuery(prompt: string, source: LeadSource | "Semua"): {
   if (lower.includes("instagram") || /\big\b/.test(lower)) {
     return { endpoint: "search", query: `site:instagram.com ${cleanPrompt}`, resolvedSource: "Instagram" };
   }
-  return { endpoint: "places", query: cleanPrompt, resolvedSource: "Google Maps" };
+  return { endpoint: "maps", query: cleanPrompt, resolvedSource: "Google Maps" };
 }
 
 async function fetchFromSerper(
@@ -117,22 +117,26 @@ async function fetchFromSerper(
   const data = (await res.json()) as Record<string, unknown>;
   const candidates: RawCandidate[] = [];
 
-  if (endpoint === "places" && Array.isArray(data.places)) {
+  if (endpoint === "maps" && Array.isArray(data.places)) {
     for (const p of data.places as Record<string, unknown>[]) {
       const title = String(p.title || "Bisnis Lokal");
       const address = String(p.address || "");
-      const phone = normalizeIndonesianPhone(String(p.phoneNumber || ""));
+      const bookingLinks = Array.isArray(p.bookingLinks) ? (p.bookingLinks as string[]) : [];
+      const waBooking = bookingLinks.find((lnk) => /wa\.me|whatsapp\.com/i.test(String(lnk)));
+      const phone = normalizeIndonesianPhone(
+        waBooking ? String(waBooking) : String(p.phoneNumber || "")
+      );
       const website = String(p.website || "");
       const rating = p.rating ? `Rating ${p.rating}` : "Terdaftar di Maps";
       const ratingCount = p.ratingCount ? `(${p.ratingCount} ulasan)` : "";
-      const category = String(p.category || "Bisnis Lokal");
+      const category = String(p.type || p.category || "Bisnis Lokal");
 
       candidates.push({
         name: `Tim ${title}`,
         company: title,
         role: category,
         source: "Google Maps",
-        city: address.split(",").slice(-2).join(", ").trim() || "Indonesia",
+        city: address.split(",").slice(-3, -1).join(", ").trim() || "Indonesia",
         signal_title: `${rating} ${ratingCount} — ${website ? "Website terdeteksi" : "Belum punya website resmi"}`.trim(),
         signal_excerpt: `${category} di ${address}. ${website ? `Website: ${website}` : "Belum mencantumkan website pada profil Google Maps."}`,
         signal_url: `https://maps.google.com/?q=${encodeURIComponent(title + " " + address)}`,
@@ -187,11 +191,7 @@ async function scoreWithGemini(
   icp: IcpProfile,
   candidates: RawCandidate[],
   negativeFeedback: string[]
-): Promise<GeminiScoredItem[]> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent`;
-
+): Promise<{ items: GeminiScoredItem[]; modelUsed: string | null }> {
   const systemPrompt = `Kamu adalah AI Sales Qualifier & Copywriter B2B Indonesia yang tajam dan realistis.
 Profil Bisnis Pengguna (ICP):
 - Nama Bisnis: ${icp.business_name}
@@ -208,52 +208,72 @@ Tulis draf pesan Bahasa Indonesia yang NATURAL, PENDEK, tidak kaku seperti robot
 Kembalikan JSON array dengan skema:
 [{"index": 0, "fit_score": 88, "fit_reason": "...", "detected_problem": "...", "draft_wa": "...", "draft_email": "...", "draft_reply": "..."}]`;
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: systemPrompt },
+  const modelChain = Array.from(
+    new Set([model, "gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"])
+  );
+
+  for (const m of modelChain) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      m
+    )}:generateContent`;
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [
             {
-              text: `Daftar kandidat:\n${JSON.stringify(
-                candidates.map((c, index) => ({
-                  index,
-                  company: c.company,
-                  source: c.source,
-                  city: c.city,
-                  signal_title: c.signal_title,
-                  signal_excerpt: c.signal_excerpt,
-                  website_url: c.website_url,
-                }))
-              )}`,
+              role: "user",
+              parts: [
+                { text: systemPrompt },
+                {
+                  text: `Daftar kandidat:\n${JSON.stringify(
+                    candidates.map((c, index) => ({
+                      index,
+                      company: c.company,
+                      source: c.source,
+                      city: c.city,
+                      signal_title: c.signal_title,
+                      signal_excerpt: c.signal_excerpt,
+                      website_url: c.website_url,
+                    }))
+                  )}`,
+                },
+              ],
             },
           ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.4,
-      },
-    }),
-  });
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.4,
+          },
+        }),
+      });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 160)}`);
+      if (res.status === 503 || res.status === 429 || res.status === 404) {
+        continue;
+      }
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 160)}`);
+      }
+
+      const data = (await res.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+      const parsed = JSON.parse(rawText) as GeminiScoredItem[];
+      return { items: Array.isArray(parsed) ? parsed : [], modelUsed: m };
+    } catch {
+      continue;
+    }
   }
 
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-  const parsed = JSON.parse(rawText) as GeminiScoredItem[];
-  return Array.isArray(parsed) ? parsed : [];
+  return { items: [], modelUsed: null };
 }
 
 function generateSimulatedCandidates(
@@ -404,14 +424,17 @@ export async function runRadarSearch(params: {
     }
 
     let scored: GeminiScoredItem[] = [];
+    let modelUsed: string | null = null;
     if (hasGemini) {
-      scored = await scoreWithGemini(
+      const resAi = await scoreWithGemini(
         settings.gemini_api_key,
         settings.gemini_model,
         icp,
         candidates,
         negativeFeedback
       );
+      scored = resAi.items;
+      modelUsed = resAi.modelUsed;
     }
 
     const savedLeads: Lead[] = [];
@@ -465,9 +488,9 @@ export async function runRadarSearch(params: {
       leads: savedLeads,
       totalFound: candidates.length,
       totalQualified: qualifiedCount,
-      notice: hasGemini
-        ? `Mode Live aktif (Serper + Gemini): ${candidates.length} kandidat dipindai, ${savedLeads.length} prospek disimpan.`
-        : `Mode Live Serper aktif (tanpa Gemini Key): ${savedLeads.length} prospek disimpan dengan skor heuristik. Tambahkan Gemini API Key gratis untuk scoring AI lebih tajam.`,
+      notice: modelUsed
+        ? `Mode Live aktif (Serper + ${modelUsed}): ${candidates.length} kandidat dipindai, ${savedLeads.length} prospek disimpan.`
+        : `Mode Live Serper aktif (Gemini sedang padat/belum diatur): ${savedLeads.length} prospek disimpan dengan skor heuristik.`,
     };
   }
 
